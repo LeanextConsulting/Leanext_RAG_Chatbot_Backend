@@ -21,18 +21,21 @@ st.markdown("""<style>
 
 
 # Update all imports to Day_19_*
-from .Day_19_B import load_or_build_knowledge_base, build_and_index_faq_suggestions
-from .Day_19_C import (
+import chromadb
+from .app.Day_19_A import CHROMA_DB_PATH, FAQ_COLLECTION_NAME
+
+from .app.Day_19_B import load_or_build_knowledge_base, build_and_index_faq_suggestions
+from .app.Day_19_C import (
     clean_query_with_gemini, answer_query_with_cache_first, retrieve_context, 
     get_similar_faq_suggestions, match_landing_page, regenerate_answer, calculate_lead_score
 )
 # Note: Assuming Day_19_A.py is the config file
-from .Day_19_A import (
+from .app.Day_19_A import (
     BASE_URL, SUGGESTED_FAQS, UNCLEAR_QUERY_RESPONSE, FAQ_SEED_QUESTIONS, FINAL_FALLBACK_MESSAGE,
     DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, LANGUAGE_FAIL_MESSAGE, LEAD_SCORE_WEIGHTS, LEAD_TRIGGER_KEYWORDS
 )
-from .Day_19_E import log_chatbot_interaction, get_all_indexed_urls, update_cached_answer, log_lead_data
-from .language_middleware import LanguageTranslator # New Import
+from .app.Day_19_E import log_chatbot_interaction, get_all_indexed_urls, update_cached_answer, log_lead_data
+from .app.language_middleware import LanguageTranslator # New Import
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -189,7 +192,10 @@ init_session_state()
 
 # Load the main KB and FAQ index
 chroma_collection = load_or_build_knowledge_base() 
-faq_suggestions_collection = build_and_index_faq_suggestions() 
+# Load FAQ collection instead of rebuilding it
+import chromadb
+client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
+faq_suggestions_collection = client.get_collection(name=FAQ_COLLECTION_NAME, embedding_function=None)
 
 
 # --- Sidebar Setup ---
