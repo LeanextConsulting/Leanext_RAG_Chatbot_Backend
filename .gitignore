@@ -1,29 +1,17 @@
-# Virtual environments
-.venv/
-venv/
+# Chroma DB
+chroma_db_leanext/
+app/chroma_db_leanext/
 
-# Playwright large binaries
-**/playwright/
-playwright/.cache/
-
-# Torch / ONNX heavy libs
-*.onnx
-*.dylib
-*.so
-*.bin
-
-# __pycache__
-__pycache__/
-*.pyc
-
-# Database files
-chroma_db_leanext/*
-!chroma_db_leanext/index
-!chroma_db_leanext/*.json
-!chroma_db_leanext/*.pickle
-!chroma_db_leanext/*.pt
-
+# Cache DBs
+*.db
 crawler_cache/
+chat_cache.db
+chatbot_logs.db
+leads.db
 
-**/onnxruntime/
-**/torch/
+# Python env
+.venv/
+__pycache__/
+
+# Runtime files
+*.sqlite3
