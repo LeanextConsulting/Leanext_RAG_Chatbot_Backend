@@ -117,40 +117,40 @@ def load_faq_suggestions(max_items: int = 100) -> List[Dict[str, Any]]:
 # ---------------------------------------------------------
 # 3. Query similar FAQ entries with safe fallback logic
 # ---------------------------------------------------------
-
 def get_similar_faqs(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
     """
-    Safe FAQ suggestion engine.
-    - No metadata filters (avoids 'collections.topic' errors)
-    - Works purely on document embeddings
-    - Falls back to cached FAQ items
+    Returns the most semantically similar FAQ questions.
+    Falls back to cached items when needed.
     """
+
+    global _cached_faq_docs   # <-- moved to the top
+
     faq_col = get_faq_collection()
 
-    # Empty query → return cached basics
-    if not query.strip():
-        global _cached_faq_docs
+    # If user query is empty → return cached suggestions
+    if not query or not query.strip():
         if _cached_faq_docs is None:
             load_faq_suggestions()
         return (_cached_faq_docs or [])[:top_k]
 
+    # Try vector search
     try:
-        # Pure vector similarity search
         res = faq_col.query(
             query_texts=[query],
             n_results=top_k,
             include=["documents", "metadatas", "distances", "ids"]
         )
 
-        def unwrap(v):
-            if isinstance(v, list) and len(v) == 1 and isinstance(v[0], list):
-                return v[0]
-            return v
+        # normalize formats
+        def unwrap(value):
+            if isinstance(value, list) and len(value) == 1 and isinstance(value[0], list):
+                return value[0]
+            return value
 
-        ids = unwrap(res.get("ids", []))
-        docs = unwrap(res.get("documents", []))
-        metas = unwrap(res.get("metadatas", []))
-        dists = unwrap(res.get("distances", []))
+        ids = unwrap(res.get("ids", [[]]))
+        docs = unwrap(res.get("documents", [[]]))
+        metas = unwrap(res.get("metadatas", [[]]))
+        dists = unwrap(res.get("distances", [[]]))
 
         output = []
         for _id, doc, meta, dist in zip(ids, docs, metas, dists):
@@ -158,7 +158,7 @@ def get_similar_faqs(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
                 continue
             output.append({
                 "id": _id,
-                "question": doc.strip(),
+                "question": doc,
                 "score": float(dist) if dist is not None else None,
                 "metadata": meta or {}
             })
@@ -167,10 +167,10 @@ def get_similar_faqs(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
             return output
 
     except Exception as e:
-        print(f"[Day_19_F] FAQ query error (safe fallback): {e}")
+        print(f"[Day_19_F] FAQ .query() error: {e}")
 
-    # Fallback: use cached FAQ list
-    global _cached_faq_docs
+    # Fallback to cached FAQ list
     if _cached_faq_docs is None:
         load_faq_suggestions()
+
     return (_cached_faq_docs or [])[:top_k]
