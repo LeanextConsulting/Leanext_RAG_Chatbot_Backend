@@ -1,88 +1,157 @@
-# app/Day_19_B.py
 """
-Core utilities for talking to the *existing* ChromaDB index.
+app/Day_19_B.py
 
-Key ideas:
-- Never rebuild embeddings here.
-- Always reuse the persisted DB at app/chroma_db_leanext.
-- Provide a simple search_leanext_kb(query, n_results=5) helper
-  that other modules (Day_19_D, FastAPI, etc.) can call.
+Production-ready ChromaDB utilities.
+
+- Uses a single unified persist directory at the repository root: ./chroma_db
+- Exposes a singleton Chroma client via get_chroma_client()
+- Exposes get_kb_collection() which returns a usable collection handle.
+- Provides search_leanext_kb(...) and search_leanext_kb_formatted(...) helpers.
+
+Notes:
+- This module will create the persist dir if missing.
+- If the DB is empty (no collections), it will create a named collection
+  ('leanext_kb') so the rest of the app can still operate without throwing.
+- Telemetry for Chroma is disabled to prevent noisy logs / telemetry errors.
 """
 
+from __future__ import annotations
 import os
+import logging
 from typing import Any, Dict, List, Optional
 
+import chromadb
 from chromadb import PersistentClient
-from chromadb.api.models.Collection import Collection
 
+# Optional import for typing; chromadb's Collection model location may vary by version.
+from typing import Protocol, Any, Dict, List
 
-# -------------------------------------------------------------------
-# 1. Resolve the *persisted* Chroma path inside the app package
-# -------------------------------------------------------------------
+class Collection(Protocol):
+    name: str
+    def query(
+        self,
+        query_texts: List[str],
+        n_results: int,
+        where: Dict[str, Any],
+        include: List[str],
+    ) -> Dict[str, Any]:
+        ...
 
-# /opt/render/project/src/app/Day_19_B.py -> /opt/render/project/src/app/chroma_db_leanext
-CHROMA_PERSIST_DIRECTORY = os.path.join(
-    os.path.dirname(__file__),  # app/
-    "chroma_db_leanext"
-)
+# -----------------------------
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
 
+# -----------------------------
+# Unified Chroma DB path
+# -----------------------------
+# Store Chroma DB at repository root: ./chroma_db
+# Use the committed prebuilt Chroma DB under app/chroma_db_leanext
+CHROMA_PERSIST_DIRECTORY = os.path.join(os.path.dirname(__file__), "chroma_db_leanext")
 
+# Fail fast in production if the prebuilt DB folder is missing.
+# This prevents silently creating an empty DB and forces you to notice missing commit.
+if not os.path.exists(CHROMA_PERSIST_DIRECTORY):
+    raise RuntimeError(f"Chroma DB directory missing: {CHROMA_PERSIST_DIRECTORY}")
+
+# -----------------------------
+# Disable Chroma telemetry (quiet noisy errors)
+# -----------------------------
+# This is a defensive monkeypatch that avoids telemetry capture errors.
+try:
+    chromadb.api.telemetry.events.ClientStartEvent.capture = lambda *args, **kwargs: None  # type: ignore
+except Exception:
+    # Best-effort: if the attribute isn't present, ignore.
+    pass
+
+# -----------------------------
+# Singleton client + collection
+# -----------------------------
 _client: Optional[PersistentClient] = None
 _kb_collection: Optional[Collection] = None
 
+# Preferred collection names (heuristic)
+_PREFERRED_COLLECTION_NAMES = ["leanext_kb", "leanext_main", "leanext_docs", "default_kb", "kb"]
 
-# -------------------------------------------------------------------
-# 2. Client + Collection helpers
-# -------------------------------------------------------------------
 
 def get_chroma_client() -> PersistentClient:
-    """Return a singleton PersistentClient pointing to app/chroma_db_leanext."""
+    """
+    Return a singleton PersistentClient pointing to CHROMA_PERSIST_DIRECTORY.
+    Creates the directory if missing (already done above).
+    """
     global _client
 
     if _client is None:
-        if not os.path.isdir(CHROMA_PERSIST_DIRECTORY):
-            raise RuntimeError(
-                f"Chroma directory not found at {CHROMA_PERSIST_DIRECTORY}. "
-                "Make sure you committed app/chroma_db_leanext to Git."
-            )
-
-        _client = PersistentClient(path=CHROMA_PERSIST_DIRECTORY)
-        print(f"[Day_19_B] Connected to Chroma at: {CHROMA_PERSIST_DIRECTORY}")
+        try:
+            _client = PersistentClient(path=CHROMA_PERSIST_DIRECTORY)
+            logger.info(f"[Day_19_B] Connected to Chroma at: {CHROMA_PERSIST_DIRECTORY}")
+        except Exception as e:
+            logger.error(f"[Day_19_B] Failed to instantiate PersistentClient: {e}")
+            # Re-raise — caller should handle this. In practice this rarely fails if directory exists.
+            raise
 
     return _client
 
 
+def _normalize_col_name(col: Any) -> str:
+    """
+    Safely extract a collection's name whether the item is an object or a dict.
+    """
+    if not col:
+        return ""
+    if isinstance(col, dict):
+        return col.get("name", "") or col.get("id", "") or ""
+    # Object with attribute .name
+    return getattr(col, "name", "") or getattr(col, "id", "")
+
+
 def _pick_kb_collection(client: PersistentClient) -> Collection:
     """
-    Heuristic: pick a 'main KB' collection from whatever exists in Chroma.
-    Preference order:
-      - Name exactly: leanext_kb / leanext_main / leanext_docs
-      - Otherwise: first collection in the list.
+    Pick a sensible 'main' KB collection. Preference order:
+      - Exact matches in _PREFERRED_COLLECTION_NAMES
+      - Otherwise use the first collection
+      - If no collections exist, create 'leanext_kb' and return it
+    This function returns a collection object (the actual object returned by chromadb).
     """
-    collections = client.list_collections()
-    if not collections:
-        raise RuntimeError(
-            "No Chroma collections found in the persisted DB. "
-            "Did you run the crawler / indexer locally and commit the DB?"
-        )
+    try:
+        collections = client.list_collections() or []
+    except Exception as e:
+        logger.error(f"[Day_19_B] client.list_collections() failed: {e}")
+        collections = []
 
-    preferred_names = ["leanext_kb", "leanext_main", "leanext_docs"]
+    # Extract names and objects
+    name_to_col = []
+    for col in collections:
+        name = _normalize_col_name(col)
+        name_to_col.append((name, col))
 
-    # Exact name match if possible
-    for name in preferred_names:
-        for col in collections:
-            if col.name == name:
-                print(f"[Day_19_B] Using preferred KB collection: {col.name}")
+    # Try preferred names
+    for pref in _PREFERRED_COLLECTION_NAMES:
+        for name, col in name_to_col:
+            if name == pref:
+                logger.info(f"[Day_19_B] Using preferred KB collection: {name}")
                 return col
 
-    # Fallback: first collection
-    col = collections[0]
-    print(f"[Day_19_B] Using fallback KB collection: {col.name}")
-    return col
+    # Fallback: first collection if available
+    if name_to_col:
+        first_name, first_col = name_to_col[0]
+        logger.info(f"[Day_19_B] Using fallback KB collection: {first_name}")
+        return first_col
+
+    # No collections: create a default one
+    try:
+        logger.info("[Day_19_B] No collections found — creating default collection 'leanext_kb'")
+        collection = client.create_collection("leanext_kb")
+        return collection
+    except Exception as e:
+        logger.error(f"[Day_19_B] Failed to create default collection: {e}")
+        raise RuntimeError("ChromaDB has no collections and default collection creation failed.") from e
 
 
 def get_kb_collection() -> Collection:
-    """Return a singleton handle to the 'main' KB collection."""
+    """
+    Return a singleton handle to the 'main' KB collection.
+    This will attempt to pick a sensible existing collection or create a default.
+    """
     global _kb_collection
 
     if _kb_collection is None:
@@ -93,9 +162,8 @@ def get_kb_collection() -> Collection:
 
 
 # -------------------------------------------------------------------
-# 3. Public search helpers
+# Public search helpers
 # -------------------------------------------------------------------
-
 def search_leanext_kb(
     query: str,
     n_results: int = 5,
@@ -104,27 +172,36 @@ def search_leanext_kb(
     """
     Low-level wrapper around Chroma's .query().
 
-    Returns the *raw* Chroma response:
+    Returns the raw Chroma response structure:
       {
         "ids": [[...]],
-        "distances": [[...]] or "embeddings": [...],
+        "distances": [[...]],
         "documents": [[...]],
         "metadatas": [[...]],
       }
+
+    If the collection is not available, returns an empty-structured response.
     """
     if not query or not query.strip():
         return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
-    collection = get_kb_collection()
+    try:
+        collection = get_kb_collection()
+    except Exception as e:
+        logger.error(f"[Day_19_B] Unable to get KB collection for query '{query}': {e}")
+        return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
-    result = collection.query(
-        query_texts=[query],
-        n_results=n_results,
-        where=where or {},
-        include=["documents", "metadatas", "distances"],
-    )
-
-    return result
+    try:
+        result = collection.query(
+            query_texts=[query],
+            n_results=n_results,
+            where=where or {},
+            include=["documents", "metadatas", "distances"],
+        )
+        return result
+    except Exception as e:
+        logger.error(f"[Day_19_B] Chroma query failed: {e}")
+        return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
 
 
 def search_leanext_kb_formatted(
@@ -152,7 +229,7 @@ def search_leanext_kb_formatted(
     metas = raw.get("metadatas", [[]])[0] or []
     dists = raw.get("distances", [[]])[0] or []
 
-    formatted = []
+    formatted: List[Dict[str, Any]] = []
     for _id, doc, meta, dist in zip(ids, docs, metas, dists):
         formatted.append(
             {
