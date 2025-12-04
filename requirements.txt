@@ -8,6 +8,7 @@ sentence-transformers==2.2.2
 numpy==1.26.4
 pydantic==1.10.13
 
+
 # Language translation
 googletrans==4.0.0-rc1
 
