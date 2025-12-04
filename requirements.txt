@@ -1,31 +1,30 @@
-# --- FORCE PYDANTIC v1 FIRST ---
+# --- FORCE PYDANTIC v1 (no Rust dependencies) ---
 pydantic==1.10.13
-pydantic-core==2.14.6    # required pin for Python 3.11 stability
 
-# --- CORE FRAMEWORK ---
+# --- FASTAPI + UVICORN + GUNICORN ---
 fastapi==0.110.0
 uvicorn==0.29.0
 gunicorn==23.0.0
 
-# --- Chroma + numpy freeze ---
+# --- CHROMADB + NUMPY FREEZE ---
 chromadb==0.4.22
 sentence-transformers==2.2.2
 numpy==1.26.4
 
-# --- Language translation ---
+# --- LANGUAGE TRANSLATION ---
 googletrans==4.0.0-rc1
 
-# --- HTML parsing ---
+# --- HTML PARSING ---
 beautifulsoup4==4.12.3
 requests==2.31.0
 
-# --- Google Calendar / OAuth ---
+# --- GOOGLE CALENDAR / OAUTH ---
 google-api-python-client==2.128.0
 google-auth==2.29.0
 google-auth-oauthlib==1.2.0
 
-# --- Email ---
+# --- EMAIL ---
 protobuf==4.25.3
 
-# --- Misc ---
+# --- MISC ---
 python-dotenv==1.0.1
