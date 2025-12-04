@@ -9,9 +9,9 @@ Leanext RAG FastAPI Backend
     - GET  /               -> health check
     - POST /chat           -> main chat endpoint
     - OPTIONS /chat        -> preflight support for widget
-    - GET  /debug/indexed  -> debug info (safe, won't crash if stats fail)
-    - POST /feedback       -> stub for like/dislike
-    - POST /regenerate     -> stub for "regenerate" button
+    - GET  /debug/indexed  -> debug info
+    - POST /feedback       -> widget feedback handler
+    - POST /regenerate     -> stub
 """
 
 from fastapi import FastAPI, Body, Response
@@ -20,57 +20,66 @@ import threading
 import time
 import logging
 
-# ---- Core RAG entrypoints (these ultimately use Day_19_C under the hood) ----
-from app.Day_19_B import (
-    search_leanext_kb,          # high-level RAG answer (string)
-    search_leanext_kb_formatted # optional richer format (if you want later)
-)
+# ---- Core RAG entrypoints (high-level wrappers from Day_19_B) ----
+from app.Day_19_B import get_kb_collection
+from app.Day_19_C import answer_query_with_cache_first, regenerate_answer
 
-# ---- FAQ helpers (our new helper module F) ----
+
+# ---- FAQ helpers ----
 from app.Day_19_F import load_faq_suggestions
 
-# ---- Optional analytics / index helpers (wrapped in try/except later) ----
+# ---- Optional analytics / index helpers ----
 from app.Day_19_E import get_index_stats, list_indexed_documents
 
-# Basic logging
+
+# Logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
 # ----------------------------------------------------
-# FastAPI app + CORS (for your frontend widget)
+# FastAPI + CORS (widget-friendly)
 # ----------------------------------------------------
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],          # you can later restrict to your domain
+    allow_origins=["*"],          # Restrict later to your domain
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# -----------------------------
-# HEALTH CHECK FOR RENDER
-# -----------------------------
+
+# ----------------------------------------------------
+# HEALTH CHECK
+# ----------------------------------------------------
 @app.get("/")
 async def health():
     return {"status": "ok", "message": "Leanbot RAG backend running"}
 
+
 # ----------------------------------------------------
-# BACKGROUND INITIALIZATION (NON-BLOCKING)
+# BACKGROUND INITIALIZATION
 # ----------------------------------------------------
 def background_startup():
     """
-    Load / pre-warm things AFTER the server has started,
-    so Render sees an open port quickly.
+    Non-blocking startup:
+    - Warm up Chroma client & main KB collection
+    - Preload FAQ suggestions
     """
     time.sleep(1)
     logger.info("⏳ Background initialization started...")
 
     try:
-    
+        # 1) Warm up unified Chroma DB + main KB collection
+        try:
+            _ = get_kb_collection()
+            logger.info("[Init] ChromaDB main KB collection loaded successfully.")
+        except Exception as chroma_err:
+            logger.warning(f"[Init] Chroma warm-up failed: {chroma_err}")
 
-        # 2) Pre-warm FAQ suggestions from helper module F
+        # 2) Pre-warm FAQ suggestions
         try:
             num_faqs = len(load_faq_suggestions())
             logger.info(f"[Init] FAQ suggestions cached: {num_faqs} items.")
@@ -81,19 +90,15 @@ def background_startup():
         logger.error(f"[Init] Background init error: {e}")
 
 
-# Run heavy-ish startup in another thread (daemonized)
+# Run startup thread
 threading.Thread(target=background_startup, daemon=True).start()
+
 
 # ----------------------------------------------------
 # CHAT ENDPOINT (Core RAG call)
 # ----------------------------------------------------
 @app.post("/chat")
 async def chat(payload: dict = Body(...)):
-    """
-    Main chat endpoint used by your website widget.
-    Uses search_leanext_kb() which internally calls
-    the RAG logic defined in Day_19_C.
-    """
     query = (payload.get("query") or "").strip()
 
     if not query:
@@ -102,37 +107,52 @@ async def chat(payload: dict = Body(...)):
         }
 
     try:
-        # This is your existing high-level helper from Day_19_B.
-        # It ultimately uses Day_19_C's RAG engine, so your core logic stays intact.
-        answer = search_leanext_kb(query)
+        chroma_collection = get_kb_collection()
+
+        (
+            final_answer,
+            source,
+            distance,
+            meta_list,
+            is_unclear,
+            cache_tuple,
+            lang_code,
+            lead_score,
+        ) = answer_query_with_cache_first(
+            query,
+            chroma_collection,
+            history_queries=""
+        )
+
         return {
-            "response": answer
+            "response": final_answer,
+            "source": source,
+            "distance": distance,
+            "lead_score": lead_score,
         }
+
     except Exception as e:
-        logger.error(f"/chat error: {e}")
-        # Safe fallback if something goes wrong in the pipeline
+        logger.exception(f"/chat error: {e}")
         return {
             "response": "Sorry, I'm having trouble answering that right now. Please try again in a moment."
         }
 
+
 # ----------------------------------------------------
-# OPTIONS /chat (Fixes preflight 405 errors on browsers)
+# OPTIONS /chat  (Fixes browser 405 preflight)
 # ----------------------------------------------------
 @app.options("/chat")
 async def chat_options():
     return Response(status_code=200)
 
+
 # ----------------------------------------------------
-# DEBUG ENDPOINT (for widget debug panel)
+# DEBUG ENDPOINT  (/debug/indexed)
 # ----------------------------------------------------
 @app.get("/debug/indexed")
 async def debug_indexed():
     """
-    Returns basic information about the index.
-
-    We *wrap* Day_19_E helpers in try/except so if they
-    change signature or fail, this endpoint still returns
-    a valid JSON object and doesn't crash the service.
+    Safe debugging endpoint. Never crashes the server.
     """
     data = {
         "indexed_urls": [],
@@ -140,16 +160,17 @@ async def debug_indexed():
         "total_chunks": None,
     }
 
-    # Try to enrich with real stats if Day_19_E is compatible
+    # Stats
     try:
-        stats = get_index_stats()  # expected to return a dict
+        stats = get_index_stats()
         if isinstance(stats, dict):
             data.update(stats)
     except Exception as e:
         logger.warning(f"get_index_stats() failed: {e}")
 
+    # URLs
     try:
-        docs = list_indexed_documents(limit=50)  # expected: list of dicts with 'url'
+        docs = list_indexed_documents(limit=50)
         urls = []
         if isinstance(docs, list):
             for d in docs:
@@ -162,33 +183,22 @@ async def debug_indexed():
 
     return data
 
+
 # ----------------------------------------------------
-# FEEDBACK ENDPOINT (Stops /feedback 404 errors)
+# FEEDBACK ENDPOINT
 # ----------------------------------------------------
 @app.post("/feedback")
 async def collect_feedback(payload: dict = Body(...)):
-    """
-    Widget sends ratings/feedback here.
-    Right now we just acknowledge; later you can connect
-    this to Day_19_E.log_chatbot_interaction if you want.
-    """
-    # You can inspect payload here for debugging if needed:
-    # logger.info(f"Feedback payload: {payload}")
     return {"status": "ok"}
 
+
 # ----------------------------------------------------
-# REGENERATE ENDPOINT (Widget support)
+# REGENERATE ENDPOINT (stub)
 # ----------------------------------------------------
 @app.post("/regenerate")
 async def regenerate_answer(payload: dict = Body(...)):
-    """
-    Stub for the 'regenerate answer' button.
-    For now this just returns a simple message so that
-    the frontend doesn't get a 404.
-    Later you can wire this to Day_19_C.regenerate_answer.
-    """
     query = (payload.get("query") or "").strip()
     return {
         "answer": f"Regenerate endpoint working (stub). Last query: '{query}'",
-        "metadata": {"regenerated": True}
+        "metadata": {"regenerated": True},
     }
