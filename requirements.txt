@@ -1,16 +1,27 @@
-fastapi
-uvicorn
-gunicorn
-chromadb==0.4.24
-requests
-beautifulsoup4
+fastapi==0.110.0
+uvicorn==0.29.0
+gunicorn==23.0.0
+
+# Chroma + Embeddings
+chromadb==0.4.22
+sentence-transformers==2.2.2
+numpy==1.26.4
+pydantic==1.10.13
+
+# Language translation
 googletrans==4.0.0-rc1
-python-dotenv
-pydantic
-pydantic-settings
-sentence-transformers
-protobuf==3.20.3
-google-api-python-client
-google-auth
-google-auth-oauthlib
-email-validator
+
+# HTML parsing for build script
+beautifulsoup4==4.12.3
+requests==2.31.0
+
+# Google Calendar + OAuth
+google-api-python-client==2.128.0
+google-auth==2.29.0
+google-auth-oauthlib==1.2.0
+
+# Email
+protobuf==4.25.3
+
+# Misc utilities
+python-dotenv==1.0.1
