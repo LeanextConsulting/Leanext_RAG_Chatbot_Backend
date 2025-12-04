@@ -74,6 +74,7 @@ def get_faq_collection() -> Collection:
 # 2. Load & normalize all FAQ items
 # ---------------------------------------------------------
 
+
 def load_faq_suggestions(max_items: int = 100) -> List[Dict[str, Any]]:
     """
     Loads and caches FAQ items.

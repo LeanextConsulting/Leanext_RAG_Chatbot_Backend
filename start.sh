@@ -1,14 +1,14 @@
 #!/bin/bash
-chmod +x start.sh
 
-echo "Starting Leanext RAG FastAPI Backend..."
+# Render provides its own environment. Do NOT activate local venv.
+echo "Starting Leanext RAG FastAPI Server..."
 
-export PORT=${PORT:-8000}
+# Default port fallback for local testing (Render injects $PORT automatically)
+PORT=${PORT:-8000}
 
-echo "➡ Listening on PORT: $PORT"
-
-exec gunicorn app.main:app \
-  --workers 1 \
-  --worker-class uvicorn.workers.UvicornWorker \
-  --timeout 300 \
-  --bind 0.0.0.0:$PORT
+# Start FastAPI using uvicorn
+exec uvicorn app.main:app \
+    --host 0.0.0.0 \
+    --port $PORT \
+    --proxy-headers \
+    --no-access-log

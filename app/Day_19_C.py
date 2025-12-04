@@ -24,7 +24,7 @@ from .Day_19_A import (
     FAQ_COLLECTION_NAME, LANGUAGE_FAIL_MESSAGE, DEFAULT_LANGUAGE,
     UNCLEAR_QUERY_RESPONSE, LEAD_SCORE_WEIGHTS, LEAD_TRIGGER_KEYWORDS
 )
-
+from app.FastAPI_Analytics import log_interaction, log_lead_event
 from .Day_19_E import get_cached_answer, save_answer_to_cache
 from .language_middleware import LanguageTranslator
 
@@ -304,12 +304,27 @@ def answer_query_with_cache_first(raw_query: str, chroma_collection, history_que
     # 2) Small talk
     small = check_small_talk(english)
     if small:
+        log_interaction({
+            "user_query": english,
+            "bot_response": small,
+            "source": "small_talk",
+            "lead_score": 0.0,
+            "language": lang_code
+        })
+
         translated = language_translator.from_english(small, lang_code)
         return translated, "Small Talk Response", None, [], False, None, lang_code, 0.0
 
     # 3) Cache lookup
     cached = get_cached_answer(english)
     if cached:
+        log_interaction({
+            "user_query": english,
+            "bot_response": ans,
+            "source": "cache",
+            "lead_score": 0.0,
+            "language": lang_code
+        })
         ans, tag, matched = cached
         translated = language_translator.from_english(ans, lang_code)
         return (
@@ -334,6 +349,14 @@ def answer_query_with_cache_first(raw_query: str, chroma_collection, history_que
         unclear_translated = language_translator.from_english(
             UNCLEAR_QUERY_RESPONSE, lang_code
         )
+        log_interaction({
+            "user_query": cleaned_q,
+            "bot_response": UNCLEAR_QUERY_RESPONSE,
+            "source": "unclear",
+            "lead_score": lead_score,
+            "language": lang_code
+        })
+
         return (
             unclear_translated, "Unclear Query", distance,
             meta_list, True, None, lang_code, lead_score
@@ -375,6 +398,25 @@ def answer_query_with_cache_first(raw_query: str, chroma_collection, history_que
 
     # Translate back
     translated = language_translator.from_english(english_answer, lang_code)
+    # Log interaction
+    log_interaction({
+        "user_query": cleaned_q,
+        "bot_response": english_answer,
+        "source": "rag",
+        "lead_score": lead_score,
+        "language": lang_code,
+        "detected_intent": None,
+        "suggested_faqs": None
+    })
+
+    # Log lead event
+    log_lead_event(
+        query=cleaned_q,
+        score=lead_score,
+        contact_requested=False,
+        rag_distance=distance,
+        turns=len(history_queries.split("|")) if history_queries else 0
+    )
 
     return (
         translated, source, distance,

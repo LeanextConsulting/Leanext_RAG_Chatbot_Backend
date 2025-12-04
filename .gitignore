@@ -1,6 +1,3 @@
-# Chroma DB
-chroma_db_leanext/
-app/chroma_db_leanext/
 
 # Cache DBs
 *.db

@@ -3,14 +3,17 @@ uvicorn
 uvicorn[standard]
 gunicorn
 
+# Force CPU-only (prevents CUDA downloads)
+torch==2.1.0+cpu
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # Core libraries
 chromadb==0.4.24
 
-# Force stable versions compatible with Python 3.11
+# Stable transformer stack
 sentence-transformers==2.3.1
 transformers==4.37.2
 tokenizers==0.15.2
-
 huggingface_hub==0.23.0
 
 numpy==1.26.4
