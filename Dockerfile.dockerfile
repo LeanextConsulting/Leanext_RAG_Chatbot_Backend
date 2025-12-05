@@ -2,7 +2,7 @@
 
 # --- Stage 1: Builder (Installs ALL Dependencies) ---
 # Use a Python 3.11 base image that's good for building.
-FROM python:3.11-slim as builder
+FROM python:3.11-slim as builder 
 
 # Set the working directory for the build environment
 WORKDIR /opt/app
@@ -32,15 +32,18 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt -c constraints.txt --find-links https://download.pytorch.org/whl/cpu
 
 # 5. Pre-download Embedding Model (Prevents cold-start download)
-RUN python -c "import os; \
-    os.environ.pop('HF_ENDPOINT', None); \
-    os.environ.pop('HF_HUB_ENDPOINT', None); \
-    os.environ.pop('http_proxy', None); \
-    os.environ.pop('https_proxy', None); \
-    os.environ['HF_ENDPOINT'] = 'https://huggingface.co'; \
-    from sentence_transformers import SentenceTransformer; \
-    SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
-    
+RUN python -c "from huggingface_hub import hf_hub_download; \
+    model_id = 'sentence-transformers/all-MiniLM-L6-v2'; \
+    # Download the main model configuration files into the cache
+    hf_hub_download(repo_id=model_id, filename='config.json'); \
+    hf_hub_download(repo_id=model_id, filename='sentence_bert_config.json'); \
+    hf_hub_download(repo_id=model_id, filename='tokenizer.json'); \
+    hf_hub_download(repo_id=model_id, filename='tokenizer_config.json'); \
+    hf_hub_download(repo_id=model_id, filename='modules.json'); \
+    hf_hub_download(repo_id=model_id, filename='pytorch_model.bin'); \
+    hf_hub_download(repo_id=model_id, filename='1_Pooling/config.json'); \
+    hf_hub_download(repo_id=model_id, filename='2_Normalize/config.json')"
+
 # ----------------------------------------------------------------------
 # --- Stage 2: Runtime (Final Image - Smallest Possible Size) ---
 # Start from a clean, fresh, minimal base image
