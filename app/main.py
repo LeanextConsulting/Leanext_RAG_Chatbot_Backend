@@ -112,6 +112,7 @@ async def chat(payload: dict = Body(...)):
             source,
             distance,
             meta_list,
+            related_page,
             is_unclear,
             cache_tuple,
             lang_code,
@@ -140,7 +141,8 @@ async def chat(payload: dict = Body(...)):
             "source": source,
             "distance": distance,
             "lead_score": lead_score,
-            "detected_lang": lang_code
+            "detected_lang": lang_code,
+            "related_page": related_page
         }
 
     except Exception as e:
@@ -173,6 +175,7 @@ async def regen(payload: dict = Body(...)):
         source,
         distance,
         meta_list,
+        related_page,
         is_unclear,
         cache_tuple,
         lang_code,
@@ -185,7 +188,8 @@ async def regen(payload: dict = Body(...)):
         "distance": distance,
         "lead_score": lead_score,
         "metadata": meta_list,
-        "detected_lang": lang_code
+        "detected_lang": lang_code,
+        "related_page": related_page
     }
 
 

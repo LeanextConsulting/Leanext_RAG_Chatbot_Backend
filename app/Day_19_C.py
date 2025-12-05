@@ -15,7 +15,7 @@ import logging
 import requests
 
 from app.Day_19_A import (
-    GEMINI_API_KEY, API_URL, TOP_K_CHUNKS, AUTOCOMPLETE_K, QUERY_PREDICTION_THRESHOLD,
+    GEMINI_API_KEY, TOP_K_CHUNKS, AUTOCOMPLETE_K, QUERY_PREDICTION_THRESHOLD, get_gemini_api_url,
     CLEANING_SYSTEM_PROMPT, FINAL_FALLBACK_MESSAGE, GEMINI_RAG_SYSTEM_PROMPT,
     SMALL_TALK_TRIGGERS, UNCLEAR_QUERY_THRESHOLD, RELATED_QS_LIMIT, BASE_URL,
     FAQ_COLLECTION_NAME, LANGUAGE_FAIL_MESSAGE, DEFAULT_LANGUAGE,
@@ -52,6 +52,7 @@ def check_small_talk(query: str):
 # ---------------------------------------------------------
 # Gemini Helpers (cleaning + RAG)
 # ---------------------------------------------------------
+API_URL = get_gemini_api_url()
 
 def _call_gemini(system_prompt: str, text: str):
     """
@@ -212,8 +213,14 @@ def regenerate_answer(raw_query: str, collection, history_queries=""):
     tag = meta_list[0].get("canonical", "RAG-Regen") if meta_list else "RAG-Regen"
     cache_tuple = (cleaned, answer, tag)
 
+    top_meta = meta_list[0] if meta_list else {}
+    related_page = {
+            "title": top_meta.get("title"),
+            "url": top_meta.get("canonical") or top_meta.get("url")
+        }
+    
     return (
-        translated, source, distance, meta_list,
+        translated, source, distance, meta_list,related_page,
         False, cache_tuple, lang_code, lead_score
     )
 
@@ -271,7 +278,13 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
     # Translate back
     translated = language_translator.from_english(answer, lang_code)
 
+    top_meta = meta_list[0] if meta_list else {}
+    related_page = {
+            "title": top_meta.get("title"),
+            "url": top_meta.get("canonical") or top_meta.get("url")
+        }
+    
     return (
-        translated, source, distance, meta_list,
+        translated, source, distance, meta_list, related_page,
         False, None, lang_code, lead_score
     )

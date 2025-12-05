@@ -2,7 +2,7 @@
 from dotenv import load_dotenv
 import os
 from pathlib import Path
-
+from typing import Optional
 load_dotenv()
 
 # Prefer Railway persistent volume when available
@@ -52,7 +52,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL_CLOUD = "gemini-2.5-flash"
 API_URL_TEMPLATE = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
 
-def get_gemini_api_url(model: str = MODEL_CLOUD, api_key: str = None) -> str | None:
+def get_gemini_api_url(model: str = MODEL_CLOUD, api_key: str = None) -> Optional[str]:
     key = api_key or GEMINI_API_KEY
     if not key:
         return None
