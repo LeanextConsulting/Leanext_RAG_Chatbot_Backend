@@ -9,7 +9,7 @@ numpy<2.0.0
 # Chroma stack
 chromadb==0.4.22
 sentence-transformers==2.2.2
-
+huggingface-hub==0.6.0
 
 # Google API libs
 google-auth==2.29.0
