@@ -2,11 +2,16 @@
 
 # --- FORCE PYDANTIC v1 (no Rust dependencies) ---
 pydantic==1.10.13
+# Force pydantic v1-compatible environment
+fastapi==0.110.0
 
 # --- FASTAPI + UVICORN + GUNICORN ---
-fastapi==0.110.0
-uvicorn==0.29.0
+uvicorn==0.23.2
 gunicorn==23.0.0
+starlette==0.27.0
+
+numpy<2
+
 
 # --- CHROMADB + NUMPY FREEZE ---
 chromadb==0.4.22
