@@ -1,3 +1,5 @@
+--constraint constraints.txt
+
 # --- FORCE PYDANTIC v1 (no Rust dependencies) ---
 pydantic==1.10.13
 
