@@ -32,17 +32,27 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt -c constraints.txt --find-links https://download.pytorch.org/whl/cpu
 
 # 5. Pre-download Embedding Model (Prevents cold-start download)
-RUN python -c "from huggingface_hub import hf_hub_download; \
+RUN python -c "import subprocess, os, json; \
     model_id = 'sentence-transformers/all-MiniLM-L6-v2'; \
-    # Download the main model configuration files into the cache
-    hf_hub_download(repo_id=model_id, filename='config.json'); \
-    hf_hub_download(repo_id=model_id, filename='sentence_bert_config.json'); \
-    hf_hub_download(repo_id=model_id, filename='tokenizer.json'); \
-    hf_hub_download(repo_id=model_id, filename='tokenizer_config.json'); \
-    hf_hub_download(repo_id=model_id, filename='modules.json'); \
-    hf_hub_download(repo_id=model_id, filename='pytorch_model.bin'); \
-    hf_hub_download(repo_id=model_id, filename='1_Pooling/config.json'); \
-    hf_hub_download(repo_id=model_id, filename='2_Normalize/config.json')"
+    files = ['config.json', 'sentence_bert_config.json', 'tokenizer.json', \
+             'tokenizer_config.json', 'modules.json', 'pytorch_model.bin', \
+             '1_Pooling/config.json', '2_Normalize/config.json']; \
+    \
+    # Create a clean environment dictionary for the download command \
+    clean_env = { \
+        'HF_HUB_DISABLE_TELEMETRY': '1', \
+        'HF_ENDPOINT': 'https://huggingface.co', \
+        'PATH': os.environ.get('PATH', '/usr/bin:/bin') \
+    }; \
+    \
+    for file in files: \
+        download_command = f'python -c \"from huggingface_hub import hf_hub_download; hf_hub_download(repo_id=\\\'{model_id}\\\', filename=\\\'{file}\\\')\"'; \
+        \
+        # Execute the download in a subprocess with the clean environment \
+        result = subprocess.run(download_command, shell=True, check=True, env=clean_env); \
+        print(f'Downloaded {file}: {result.returncode}'); \
+    \
+    print('All model files pre-downloaded successfully.')"
 
 # ----------------------------------------------------------------------
 # --- Stage 2: Runtime (Final Image - Smallest Possible Size) ---
