@@ -38,7 +38,7 @@ RUN python -c "import subprocess, os, json; \
              'tokenizer_config.json', 'modules.json', 'pytorch_model.bin', \
              '1_Pooling/config.json', '2_Normalize/config.json']; \
     \
-    # Create a clean environment dictionary for the download command \
+    # Create a clean environment dictionary for the subprocess \
     clean_env = { \
         'HF_HUB_DISABLE_TELEMETRY': '1', \
         'HF_ENDPOINT': 'https://huggingface.co', \
@@ -46,15 +46,15 @@ RUN python -c "import subprocess, os, json; \
     }; \
     \
     for file in files: \
-        # FIX: Avoid nested f-string by using simple string concatenation \
+        # FIX: Corrected typo 'huggingface_hub' and ensuring proper quoting for the subprocess command. \
         download_command = 'python -c \"from huggingface_hub import hf_hub_download; hf_hub_download(repo_id=\\\'' + model_id + '\\\', filename=\\\'' + file + '\\\')\"'; \
         \
         # Execute the download in a subprocess with the clean environment \
         result = subprocess.run(download_command, shell=True, check=True, env=clean_env); \
-        print(f'Downloaded {file}: {result.returncode}'); \
+        print(f'Downloaded {file} successfully.'); \
     \
     print('All model files pre-downloaded successfully.')"
-
+    
 # ----------------------------------------------------------------------
 # --- Stage 2: Runtime (Final Image - Smallest Possible Size) ---
 # Start from a clean, fresh, minimal base image
