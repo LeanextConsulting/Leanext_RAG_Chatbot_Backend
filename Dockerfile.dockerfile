@@ -32,13 +32,14 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt -c constraints.txt --find-links https://download.pytorch.org/whl/cpu
 
 # 5. Pre-download Embedding Model (Prevents cold-start download)
-RUN unset HF_ENDPOINT && \
-    unset HF_HUB_ENDPOINT && \
-    unset http_proxy && \
-    unset https_proxy && \
-    export HF_ENDPOINT="https://huggingface.co" && \
-    export HF_HUB_DISABLE_TELEMETRY=1 && \
-    python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
+RUN python -c "import os; \
+    os.environ.pop('HF_ENDPOINT', None); \
+    os.environ.pop('HF_HUB_ENDPOINT', None); \
+    os.environ.pop('http_proxy', None); \
+    os.environ.pop('https_proxy', None); \
+    os.environ['HF_ENDPOINT'] = 'https://huggingface.co'; \
+    from sentence_transformers import SentenceTransformer; \
+    SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
     
 # ----------------------------------------------------------------------
 # --- Stage 2: Runtime (Final Image - Smallest Possible Size) ---
