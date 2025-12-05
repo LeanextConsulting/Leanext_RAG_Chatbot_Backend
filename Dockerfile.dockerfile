@@ -46,7 +46,8 @@ RUN python -c "import subprocess, os, json; \
     }; \
     \
     for file in files: \
-        download_command = f'python -c \"from huggingface_hub import hf_hub_download; hf_hub_download(repo_id=\\\'{model_id}\\\', filename=\\\'{file}\\\')\"'; \
+        # FIX: Avoid nested f-string by using simple string concatenation \
+        download_command = 'python -c \"from hugginggingface_hub import hf_hub_download; hf_hub_download(repo_id=\\\'' + model_id + '\\\', filename=\\\'' + file + '\\\')\"'; \
         \
         # Execute the download in a subprocess with the clean environment \
         result = subprocess.run(download_command, shell=True, check=True, env=clean_env); \
