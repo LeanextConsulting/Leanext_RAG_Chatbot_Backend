@@ -9,7 +9,7 @@ numpy<2.0.0
 # Chroma stack
 chromadb==0.4.22
 sentence-transformers==2.2.2
-torch==2.9.1+cpu
+torch --find-links https://download.pytorch.org/whl/torch_stable.html
 
 # Google API libs
 google-auth==2.29.0
