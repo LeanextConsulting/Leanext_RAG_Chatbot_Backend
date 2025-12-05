@@ -1,36 +1,34 @@
 --constraint constraints.txt
 
-# --- FORCE PYDANTIC v1 (no Rust dependencies) ---
-pydantic==1.10.13
-# Force pydantic v1-compatible environment
+# FastAPI stack (pydantic v1 only)
 fastapi==0.110.0
+starlette==0.36.3
+pydantic==1.10.13
+typing-extensions>=4.5.0
 
-# --- FASTAPI + UVICORN + GUNICORN ---
+# Server
 uvicorn==0.23.2
 gunicorn==23.0.0
 
-numpy<2
-
-
-# --- CHROMADB + NUMPY FREEZE ---
+# Core ML / RAG
+numpy==1.26.4
 chromadb==0.4.22
 sentence-transformers==2.2.2
-numpy==1.26.4
 
-# --- LANGUAGE TRANSLATION ---
+# Language tools
 googletrans==4.0.0-rc1
 
-# --- HTML PARSING ---
+# HTML parsing
 beautifulsoup4==4.12.3
 requests==2.31.0
 
-# --- GOOGLE CALENDAR / OAUTH ---
+# Google API (for future demo scheduler expansion)
 google-api-python-client==2.128.0
 google-auth==2.29.0
 google-auth-oauthlib==1.2.0
 
-# --- EMAIL ---
+# Email / protobuf
 protobuf==4.25.3
 
-# --- MISC ---
+# Misc
 python-dotenv==1.0.1

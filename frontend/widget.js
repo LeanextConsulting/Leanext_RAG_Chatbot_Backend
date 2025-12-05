@@ -392,9 +392,9 @@
       const data = await getJSON(options.backendUrl + "/debug/indexed");
       debugPanel.textContent = "";
       const title = document.createElement("div");
-      title.textContent = `Indexed URLs (${data.urls?.length || 0})`;
+      title.textContent = `Indexed URLs (${data.indexed_urls?.length || 0})`;
       debugPanel.appendChild(title);
-      (data.urls || []).slice(0, 10).forEach((url, i) => {
+      (data.indexed_urls || []).slice(0, 10).forEach((url, i) => {
         const item = document.createElement("div");
         item.textContent = `${i + 1}. ${url}`;
         debugPanel.appendChild(item);
@@ -540,7 +540,7 @@
       }, apiKey);
 
       const newText =
-        resp.answer || "Sorry, I couldn't regenerate an answer.";
+  resp.response || "Sorry, I couldn't regenerate an answer.";
       const meta = {
         source: resp.source || "Regenerate",
         distance: resp.distance ?? null,
@@ -610,7 +610,7 @@
         history
       }, options.apiKey);
 
-      let finalText = resp.answer || "Sorry, I couldn't find an answer.";
+      let finalText = resp.response || "Sorry, I couldn't find an answer.";
       const meta = {
         source: resp.source || "Unknown",
         distance: resp.distance ?? null,

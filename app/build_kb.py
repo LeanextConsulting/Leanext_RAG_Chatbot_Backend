@@ -1,16 +1,16 @@
 """
-Leanext RAG — Production Knowledge Base Builder (Local Only)
+Leanext RAG — Production Knowledge Base Builder (LOCAL ONLY)
 
 This script:
-- Crawls Leanext website (static-only, safe, lightweight)
-- Extracts clean text content
-- Chunks text
+- Crawls Leanext website (static only)
+- Extracts text
+- Chunks content
 - Generates embeddings
-- Builds /app/chroma_db_leanext (Chroma Persistent DB)
+- Builds persistent ChromaDB at: app/chroma_db_leanext/
 - Builds FAQ suggestion index
-- NEVER runs on Render. Only run this locally.
+- NEVER runs on Railway or Render.
 
-Usage:
+Run locally only:
     python app/build_kb.py --build
 """
 
@@ -23,12 +23,14 @@ import logging
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urldefrag, urlparse
-from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
-import chromadb
 
-# --- Load configuration from Day_19_A ---
+import chromadb
+from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
+
+# ---- Config values ----
 from app.Day_19_A import (
-    BASE_URL, URL_PATHS, CHUNK_SIZE, OVERLAP,
+    BASE_URL, URL_PATHS,
+    CHUNK_SIZE, OVERLAP,
     CHROMA_DB_PATH, COLLECTION_NAME,
     EMBEDDING_MODEL_NAME, CRAWLER_USER_AGENT,
     SITEMAP_URL, CRAWLER_CACHE_DIR,
@@ -37,64 +39,67 @@ from app.Day_19_A import (
 
 logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
 
-# -------------------------------------------------
-# Utility helpers
-# -------------------------------------------------
 
-def normalize_url(url):
-    """Normalize URL, remove fragments + tracking params, unify format."""
+# ============================================================
+# Helpers
+# ============================================================
+
+def normalize_url(url: str) -> str:
+    """Strip fragments, unify URL formatting."""
     url = urldefrag(url)[0]
     parsed = urlparse(url)
-    clean_query = ""
-    return parsed._replace(query=clean_query).geturl().rstrip("/")
+    return parsed._replace(query="").geturl().rstrip("/")
 
 
-def is_internal(url):
-    """Check if URL belongs to the Leanext domain."""
-    if any(url.startswith(x) for x in ["mailto:", "tel:", "javascript:"]):
+def is_internal(url: str) -> bool:
+    """Check if link belongs to the Leanext domain."""
+    if url.startswith(("mailto:", "tel:", "javascript:")):
         return False
+
     parsed = urlparse(url)
-    if BASE_URL.replace("https://", "").replace("/", "") not in parsed.netloc:
-        return False
-    return True
+    host = BASE_URL.replace("https://", "").replace("/", "")
+
+    return host in parsed.netloc
 
 
-def fetch_sitemap(url):
-    """Try loading sitemap.xml for initial URLs."""
+def fetch_sitemap(url: str):
+    """Try loading sitemap.xml."""
     try:
         r = requests.get(url, timeout=10)
         r.raise_for_status()
+
         soup = BeautifulSoup(r.content, "xml")
-        urls = [normalize_url(x.text) for x in soup.find_all("loc")]
+        urls = [normalize_url(loc.text) for loc in soup.find_all("loc")]
+
         if urls:
-            logging.info(f"Sitemap loaded: {len(urls)} URLs")
+            logging.info(f"Sitemap loaded → {len(urls)} URLs")
         return urls
+
     except Exception as e:
         logging.warning(f"Sitemap fetch failed: {e}")
         return []
 
 
-def fetch_page(url):
-    """Simple static GET request (no JS rendering)."""
+def fetch_page(url: str):
+    """Static fetch, no JS execution."""
     try:
         r = requests.get(url, headers={"User-Agent": CRAWLER_USER_AGENT}, timeout=10)
         r.raise_for_status()
         return r.text, normalize_url(r.url)
     except Exception as e:
-        logging.warning(f"Fetch failed [{url}]: {e}")
+        logging.warning(f"Fetch failed [{url}] → {e}")
         return None, url
 
 
-def extract_text_and_metadata(html, url):
-    """Pull meaningful text from the page."""
+def extract_text_and_metadata(html: str, url: str):
+    """Extract meaningful text + collect internal links."""
     soup = BeautifulSoup(html, "html.parser")
 
     title = soup.find("title").text.strip() if soup.find("title") else "No Title"
 
-    # Try selecting main content
     main = soup.find("main") or soup.find("article") or soup.find("body") or soup
-
     texts = []
+
     for tag in main.find_all(["h1", "h2", "h3", "p", "li"]):
         txt = tag.get_text(" ", strip=True)
         if len(txt.split()) > 3:
@@ -102,7 +107,7 @@ def extract_text_and_metadata(html, url):
 
     extracted = "\n".join(texts)
 
-    # Collect internal links
+    # Find internal links
     internal_links = set()
     for a in soup.find_all("a", href=True):
         full = normalize_url(urljoin(url, a["href"]))
@@ -120,10 +125,11 @@ def extract_text_and_metadata(html, url):
     return extracted, metadata, internal_links
 
 
-def chunk_text(text, metadata):
-    """Chunk text into overlapping slices for RAG."""
+def chunk_text(text: str, metadata: dict):
+    """Convert long extracted text into overlapping chunks."""
     words = text.split()
     chunks = []
+
     start = 0
     counter = 0
 
@@ -131,7 +137,10 @@ def chunk_text(text, metadata):
         end = start + CHUNK_SIZE
         part = " ".join(words[start:end])
 
-        chunk_id = f"{metadata['path']}_{counter}_{hashlib.sha1(part.encode()).hexdigest()[:6]}"
+        chunk_id = (
+            f"{metadata['path']}_{counter}_"
+            f"{hashlib.sha1(part.encode()).hexdigest()[:6]}"
+        )
 
         chunks.append({
             "id": chunk_id,
@@ -140,7 +149,7 @@ def chunk_text(text, metadata):
             "canonical": metadata["canonical"],
             "title": metadata["title"],
             "path": metadata["path"],
-            "headings": metadata.get("headings", [])
+            "headings": metadata["headings"]
         })
 
         counter += 1
@@ -149,21 +158,20 @@ def chunk_text(text, metadata):
     return chunks
 
 
-# -------------------------------------------------
-# Main Crawling Logic
-# -------------------------------------------------
+# ============================================================
+# Crawler
+# ============================================================
 
 def crawl_all():
-    """Lightweight BFS crawler."""
-    logging.info("Starting local crawl...")
+    logging.info("📡 Starting Leanext crawler...")
 
-    sitemap_urls = fetch_sitemap(SITEMAP_URL)
-    if sitemap_urls:
-        queue = sitemap_urls
-    else:
-        queue = [BASE_URL + p for p in URL_PATHS]
+    urls = fetch_sitemap(SITEMAP_URL)
+    if not urls:
+        urls = [BASE_URL + p for p in URL_PATHS]
 
-    queue = [normalize_url(u) for u in queue]
+    urls = [normalize_url(u) for u in urls]
+
+    queue = urls.copy()
     visited = set()
     all_chunks = []
 
@@ -178,48 +186,46 @@ def crawl_all():
         if not html:
             continue
 
-        # Save raw HTML
+        # Cache raw HTML
         try:
+            os.makedirs(CRAWLER_CACHE_DIR, exist_ok=True)
             h = hashlib.sha256(final_url.encode()).hexdigest()
             with open(os.path.join(CRAWLER_CACHE_DIR, f"{h}.html"), "w") as f:
                 f.write(html)
-        except:
+        except Exception:
             pass
 
         text, meta, links = extract_text_and_metadata(html, final_url)
 
         if text.strip():
-            cks = chunk_text(text, meta)
-            all_chunks.extend(cks)
-            logging.info(f"Indexed {len(cks)} chunks from {final_url}")
+            chunks = chunk_text(text, meta)
+            all_chunks.extend(chunks)
+            logging.info(f"Indexed {len(chunks)} chunks → {final_url}")
 
-        # Add new links
-        for l in links:
-            if l not in visited:
-                queue.append(l)
+        for link in links:
+            if link not in visited:
+                queue.append(link)
 
         time.sleep(0.2)
 
-    logging.info(f"Total chunks collected: {len(all_chunks)}")
+    logging.info(f"✅ Total chunks collected: {len(all_chunks)}")
     return all_chunks
 
 
-# -------------------------------------------------
-# Build Main Chroma DB
-# -------------------------------------------------
+# ============================================================
+# Build Main KB
+# ============================================================
 
 def build_main_kb():
-    """Creates main ChromaDB for RAG."""
     chunks = crawl_all()
     if not chunks:
-        logging.error("No chunks found — aborting.")
+        logging.error("❌ No chunks found. Aborting.")
         return
 
-    # Ensure output directory exists
-    os.makedirs("app/chroma_db_leanext", exist_ok=True)
+    os.makedirs(f"app/{CHROMA_DB_PATH}", exist_ok=True)
 
-    logging.info("Building ChromaDB...")
-    client = chromadb.PersistentClient(path="app/chroma_db_leanext")
+    logging.info("📦 Rebuilding MAIN Chroma collection...")
+    client = chromadb.PersistentClient(path=f"app/{CHROMA_DB_PATH}")
 
     try:
         client.delete_collection(COLLECTION_NAME)
@@ -237,28 +243,26 @@ def build_main_kb():
     col.add(
         ids=[c["id"] for c in chunks],
         documents=[c["text"] for c in chunks],
-        metadatas=[
-            {
-                "url": c["url"],
-                "canonical": c["canonical"],
-                "title": c["title"],
-                "path": c["path"],
-                "headings": json.dumps(c["headings"])
-            } for c in chunks
-        ]
+        metadatas=[{
+            "url": c["url"],
+            "canonical": c["canonical"],
+            "title": c["title"],
+            "path": c["path"],
+            "headings": json.dumps(c["headings"])
+        } for c in chunks]
     )
 
-    logging.info(f"Main KB built successfully with {col.count()} chunks.")
+    logging.info(f"✅ MAIN KB built → {col.count()} chunks.")
 
 
-# -------------------------------------------------
+# ============================================================
 # Build FAQ Suggestion Collection
-# -------------------------------------------------
+# ============================================================
 
 def build_faq_collection():
-    logging.info("Building FAQ suggestion index...")
+    logging.info("📦 Rebuilding FAQ suggestion index...")
 
-    os.makedirs("app/chroma_db_leanext", exist_ok=True)
+    os.makedirs(f"app/{CHROMA_DB_PATH}", exist_ok=True)
     client = chromadb.PersistentClient(path=f"app/{CHROMA_DB_PATH}")
 
     try:
@@ -267,7 +271,6 @@ def build_faq_collection():
         pass
 
     embed_fn = SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL_NAME)
-
     col = client.get_or_create_collection(
         name=FAQ_COLLECTION_NAME,
         metadata={"hnsw:space": "cosine"},
@@ -282,22 +285,22 @@ def build_faq_collection():
         metadatas=[{"question": q} for q in FAQ_SEED_QUESTIONS]
     )
 
-    logging.info(f"FAQ collection built with {col.count()} items.")
+    logging.info(f"✅ FAQ collection built → {col.count()} items.")
 
 
-# -------------------------------------------------
+# ============================================================
 # CLI
-# -------------------------------------------------
+# ============================================================
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--build", action="store_true", help="Rebuild full KB (local only).")
+    parser.add_argument("--build", action="store_true", help="Rebuild KB locally.")
     args = parser.parse_args()
 
     if args.build:
         build_main_kb()
         build_faq_collection()
-        logging.info("All indexing completed.")
+        logging.info("🎉 All indexing completed.")
 
 
 if __name__ == "__main__":

@@ -1,95 +1,89 @@
-"""
-Configuration file: Centralizes all constants, file paths, model names, and API setup.
-This file should contain no operational logic.
-"""
+# app/Day_19_A.py
 from dotenv import load_dotenv
 import os
+from pathlib import Path
 
-# Load environment variables (like GEMINI_API_KEY, ANALYTICS_API_KEY) from .env file
 load_dotenv()
+
+# Prefer Railway persistent volume when available
+RAILWAY_DATA = os.getenv("DATA_DIR") or os.getenv("RAILWAY_DATA") or "/mnt/data"
+BASE_DIR = Path(RAILWAY_DATA) if os.path.isdir(RAILWAY_DATA) else Path(__file__).resolve().parent
 
 # --- Website and Data Paths ---
 BASE_URL = "https://leanextconsulting.com/"
 URL_PATHS = [
-    "", "capabilities", "about", "softwares", 
-    "privacypolicy", "termsandcondition", "consulting", 
+    "", "capabilities", "about", "softwares",
+    "privacypolicy", "termsandcondition", "consulting",
     "career", "contact",
     "trainings", "sixsigma", "leanmaster"
 ]
-CHROMA_DB_PATH = "chroma_db_leanext" 
+
+# Use absolute paths so runtime is deterministic
+CHROMA_DB_PATH = str((BASE_DIR / "chroma_db_leanext").resolve())
 COLLECTION_NAME = "leanext_website_data"
-# QUERY_DB_PATH is deprecated/unused, keeping for context: QUERY_DB_PATH = "chat_queries.db" 
 
-print(f"DEBUG: GEMINI_API_KEY loaded status: {bool(os.getenv('GEMINI_API_KEY'))}")
-
-# --- CRAWLING / SCRAPING CONFIGURATION ---
+# Crawler / cache directories (local by default)
 SITEMAP_URL = "https://leanextconsulting.com/sitemap.xml"
-SCRAPE_MAX_DEPTH = 3           
-SCRAPE_DELAY_SECONDS = 0.5     
-RENDER_JS = False              
-RENDER_JS_THRESHOLD_WORDS = 9999999 
-CRAWLER_USER_AGENT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" 
-CRAWL_DOMAIN = "leanextconsulting.com"
-CRAWLER_CACHE_DIR = "crawler_cache"
-if not os.path.exists(CRAWLER_CACHE_DIR):
-    os.makedirs(CRAWLER_CACHE_DIR)
+SCRAPE_MAX_DEPTH = 3
+SCRAPE_DELAY_SECONDS = 0.5
+RENDER_JS = False
+CRAWLER_USER_AGENT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+CRAWLER_CACHE_DIR = str((BASE_DIR / "crawler_cache").resolve())
+os.makedirs(CRAWLER_CACHE_DIR, exist_ok=True)
 
-# --- CACHE and LOGGING Configuration ---
-CACHE_DB_PATH = "chat_cache.db"
+# Cache & analytics
+CACHE_DB_PATH = str((BASE_DIR / "chat_cache.db").resolve())
 CACHE_MATCH_THRESHOLD = 0.85
-# USER_QUERY_DB_PATH is deprecated, using a single unified log for analytics
-ANALYTICS_DB_PATH = "chatbot_logs.db" 
+ANALYTICS_DB_PATH = str((BASE_DIR / "chatbot_logs.db").resolve())
 RELATED_QS_LIMIT = 5
 
-# --- RAG and Embedding Parameters ---
-CHUNK_SIZE = 300               
-OVERLAP = 80                   
-TOP_K_CHUNKS = 5        
-EMBEDDING_MODEL_NAME = 'all-MiniLM-L6-v2' 
+# RAG / embedding params (unchanged)
+CHUNK_SIZE = 300
+OVERLAP = 80
+TOP_K_CHUNKS = 5
+EMBEDDING_MODEL_NAME = 'all-MiniLM-L6-v2'
 AUTOCOMPLETE_K = 10
-QUERY_PREDICTION_THRESHOLD = 0.35 
-UNCLEAR_QUERY_THRESHOLD = 0.65  
-FAQ_COLLECTION_NAME = "leanext_faq_suggestions" # New collection for FAQ index
+QUERY_PREDICTION_THRESHOLD = 0.35
+UNCLEAR_QUERY_THRESHOLD = 0.65
+FAQ_COLLECTION_NAME = "leanext_faq_suggestions"
 
-# --- LLM Models and API Configuration ---
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") 
+# LLM config
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL_CLOUD = "gemini-2.5-flash"
-API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL_CLOUD}:generateContent?key={GEMINI_API_KEY}"
+API_URL_TEMPLATE = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
 
-# --- FEATURE 1: MULTILINGUAL CONFIGURATION ---
-# Supported languages for auto-detection and translation
-# 'en' (English), 'hi' (Hindi), 'mr' (Marathi), 'kn' (Kannada), 'bn' (Bengali)
-SUPPORTED_LANGUAGES = ["en", "hi", "mr", "kn", "bn","gu"] 
+def get_gemini_api_url(model: str = MODEL_CLOUD, api_key: str = None) -> str | None:
+    key = api_key or GEMINI_API_KEY
+    if not key:
+        return None
+    return API_URL_TEMPLATE.format(model=model, key=key)
+
+# Multilingual
+SUPPORTED_LANGUAGES = ["en", "hi", "mr", "kn", "bn", "gu"]
 DEFAULT_LANGUAGE = "en"
 LANGUAGE_MAP = {
-    "en": "English", "hi": "Hindi", "mr": "Marathi", 
+    "en": "English", "hi": "Hindi", "mr": "Marathi",
     "kn": "Kannada", "bn": "Bengali", "gu": "Gujarati", "default": "English"
 }
 LANGUAGE_FAIL_MESSAGE = "Sorry, I encountered an issue with language translation. Please try again in English or another supported language."
 
-# --- FEATURE 2: ANALYTICS API CONFIGURATION ---
 ANALYTICS_API_KEY = os.getenv("ANALYTICS_API_KEY")
 
-# --- FEATURE 3: LEAD GENERATION CONFIGURATION (NEW) ---
-LEADS_DB_PATH = "leads.db" # New secure leads database
+LEADS_DB_PATH = str((BASE_DIR / "leads.db").resolve())
 
-# Lead Scoring Weights (Maximum Score is 5)
 LEAD_SCORE_WEIGHTS = {
-    "distance_threshold": 0.50,         # Max score if best RAG distance is below this
-    "low_distance_score": 1,            # Score awarded if RAG distance is < 0.50
-    "history_turn_score": 0.5,          # Score per RAG turn (max 3 turns: 1.5 pts)
-    "keyword_score_trigger": 2,         # Score awarded for hitting any major trigger keyword
-    "MAX_SCORE_THRESHOLD": 4.0          # Pop-up threshold
+    "distance_threshold": 0.50,
+    "low_distance_score": 1,
+    "history_turn_score": 0.5,
+    "keyword_score_trigger": 2,
+    "MAX_SCORE_THRESHOLD": 4.0
 }
 
-# Hardcoded Keywords for Immediate Pop-up (Case-insensitive)
-# Note: LMS is Lean Master (Leanext term), ERP is software solutions, Certs is for training
 LEAD_TRIGGER_KEYWORDS = [
     "ERP", "LMS", "lean master", "demo", "certification", "3P", "gemba kaizen",
     "courses", "software solutions", "IMS", "consulting services", "opex", "six sigma", "LEAN"
 ]
 
-# --- Prompts and Fallbacks ---
 GEMINI_RAG_SYSTEM_PROMPT = (
     "You are a helpful, professional chatbot for Leanext Consulting. "
     "Answer clearly and conversationally, based ONLY on the provided CONTEXT. "
@@ -105,8 +99,6 @@ CLEANING_SYSTEM_PROMPT = (
 FINAL_FALLBACK_MESSAGE = "I've checked our internal knowledge base, but I couldn't find a definitive answer to your question right now. Please try rephrasing."
 UNCLEAR_QUERY_RESPONSE = "I'm not entirely sure what you meant. Did you mean one of these?"
 
-
-# --- Small Talk Triggers ---
 SMALL_TALK_TRIGGERS = {
     "how are you": "I’m doing great, thanks for asking! I'm here to help you navigate Leanext's services.",
     "who are you": "I’m LeanBot, your AI assistant from Leanext Consulting—here to answer questions and guide you through our programs.",
@@ -117,11 +109,9 @@ SMALL_TALK_TRIGGERS = {
     "hello": "Hello! It's wonderful to meet you. How can I assist you with Leanext Consulting today?"
 }
 
-
-# --- UI and FAQ Configuration ---
 SUGGESTED_FAQS = [
-    "What services does Leanext offer?", "How can I apply for a career at Leanext?", 
-    "What is Leanext’s Lean Master training?", "Tell me about the software solutions.", 
+    "What services does Leanext offer?", "How can I apply for a career at Leanext?",
+    "What is Leanext’s Lean Master training?", "Tell me about the software solutions.",
     "Where is Leanext Consulting located?", "What are the terms and conditions?"
 ]
 

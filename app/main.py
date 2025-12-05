@@ -1,6 +1,6 @@
 # app/main.py
 """
-Leanext RAG FastAPI Backend
+Leanext RAG FastAPI Backend — Railway Optimized
 """
 
 from fastapi import FastAPI, Body, Response
@@ -9,110 +9,103 @@ import threading
 import time
 import logging
 
-# ---- Core RAG logic ----
+# -------- Core RAG Engine --------
 from app.Day_19_B import get_kb_collection
 from app.Day_19_C import answer_query_with_cache_first, regenerate_answer
 
-# ---- FAQ helpers ----
+# -------- FAQ Helpers --------
 from app.Day_19_F import load_faq_suggestions
 
-# ---- Debug helpers ----
-from app.Day_19_E import get_index_stats, list_indexed_documents, init_cache_db
-from app.Day_19_E import init_cache_db
+# -------- Cache + Debug Tools --------
+from app.Day_19_E import init_cache_db, get_index_stats, list_indexed_documents
 
-# ---- Analytics ----
-from app.FastAPI_Analytics import (
-    log_interaction,
-    log_lead_event,
-)
+# -------- Analytics (Railway Safe) --------
+from app.FastAPI_Analytics import log_interaction, log_lead_event
+
+# -------- Demo Scheduler --------
+from app.demo_scheduler import save_demo_submission
 
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-# ----------------------------------------------------
-# FastAPI + CORS
-# ----------------------------------------------------
+# ----------------------------------------------------------
+# FASTAPI + CORS
+# ----------------------------------------------------------
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["*"],            # Widget requires public CORS
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-# ----------------------------------------------------
+# ----------------------------------------------------------
 # HEALTH CHECK
-# ----------------------------------------------------
+# ----------------------------------------------------------
 @app.get("/")
 async def health():
     return {"status": "ok", "message": "Leanbot RAG backend running"}
 
 
-# ----------------------------------------------------
-# BACKGROUND INITIALIZATION
-# ----------------------------------------------------
+# ----------------------------------------------------------
+# BACKGROUND STARTUP WORKER
+# ----------------------------------------------------------
 def background_startup():
     """
-    Warm Chroma + load FAQ + initialize cache + analytics DBs.
+    Warm up:
+    - Cache DB
+    - Analytics DB (auto initializes)
+    - Load FAQ
+    - Warm ChromaDB collection
     """
+
     time.sleep(1)
-    logger.info("⏳ Background initialization started...")
+    logger.info("⏳ Background initialization beginning...")
 
+    # 1) Initialize Cache Database
     try:
-
-        try:
-            init_cache_db()
-            logger.info("[Init] Cache DB initialized.")
-        except Exception as cache_err:
-            logger.warning(f"[Init] Cache DB init failed: {cache_err}")
-
-        # 1) Warm KB
-        try:
-            _ = get_kb_collection()
-            logger.info("[Init] ChromaDB main KB collection loaded successfully.")
-        except Exception as chroma_err:
-            logger.warning(f"[Init] Chroma warm-up failed: {chroma_err}")
-
-        # 2) FAQ suggestions
-        try:
-            num_faqs = len(load_faq_suggestions())
-            logger.info(f"[Init] FAQ suggestions cached: {num_faqs} items.")
-        except Exception as faq_err:
-            logger.warning(f"[Init] FAQ pre-warm failed: {faq_err}")
-
-        # 3) Cache DB
-        try:
-            init_cache_db()
-            logger.info("[Init] Cache DB initialized.")
-        except Exception as e:
-            logger.warning(f"[Init] Cache DB init failed: {e}")
-
-        # 4) Analytics DB (auto-initialized by import)
-        logger.info("[Init] Analytics DB ready (FastAPI_Analytics handles it).")
-
+        init_cache_db()
+        logger.info("[Init] Cache DB ready.")
     except Exception as e:
-        logger.error(f"[Init] Background init error: {e}")
+        logger.warning(f"[Init] Cache DB failed: {e}")
+
+    # 2) Warm Knowledge Base Collection
+    try:
+        _ = get_kb_collection()
+        logger.info("[Init] Chroma main collection loaded.")
+    except Exception as e:
+        logger.warning(f"[Init] Chroma warm-up failed: {e}")
+
+    # 3) Preload FAQ suggestions
+    try:
+        count = len(load_faq_suggestions())
+        logger.info(f"[Init] FAQ suggestions cached: {count}")
+    except Exception as e:
+        logger.warning(f"[Init] FAQ load failed: {e}")
+
+    logger.info("✅ Background initialization finished.")
 
 
 threading.Thread(target=background_startup, daemon=True).start()
 
-# ----------------------------------------------------
-# CHAT ENDPOINT (real RAG pipeline)
-# ----------------------------------------------------
+
+# ----------------------------------------------------------
+# /chat — Main Chat Endpoint (Widget Calls This)
+# ----------------------------------------------------------
 @app.post("/chat")
 async def chat(payload: dict = Body(...)):
     query = (payload.get("query") or "").strip()
 
     if not query:
-        return {"response": "Please ask a question related to Leanext's services or solutions."}
+        return {"response": "Please enter a valid question."}
 
     try:
-        chroma_collection = get_kb_collection()
+        collection = get_kb_collection()
 
         (
             final_answer,
@@ -123,27 +116,20 @@ async def chat(payload: dict = Body(...)):
             cache_tuple,
             lang_code,
             lead_score,
-        ) = answer_query_with_cache_first(
-            query,
-            chroma_collection,
-            history_queries=""
-        )
+        ) = answer_query_with_cache_first(query, collection, history_queries="")
 
-        # ---------- Analytics Logging ----------
+        # Log analytics
         log_interaction({
             "user_query": query,
             "bot_response": final_answer,
             "source": source,
-            "lead_score": float(lead_score),
-            "language": lang_code,
-            "detected_intent": None,
-            "suggested_faqs": None
+            "lead_score": lead_score,
+            "language": lang_code
         })
 
-        # ---------- Lead logging ----------
         log_lead_event(
             query=query,
-            score=float(lead_score),
+            score=lead_score,
             contact_requested=False,
             rag_distance=distance,
             turns=1
@@ -154,66 +140,33 @@ async def chat(payload: dict = Body(...)):
             "source": source,
             "distance": distance,
             "lead_score": lead_score,
+            "detected_lang": lang_code
         }
 
     except Exception as e:
         logger.exception(f"/chat error: {e}")
-        return {"response": "Sorry, I'm having trouble answering that right now. Please try again in a moment."}
+        return {
+            "response": "Sorry, something went wrong.",
+            "source": "error",
+            "distance": None,
+            "lead_score": 0.0,
+            "detected_lang": "en"
+        }
 
 
-# ----------------------------------------------------
-# OPTIONS /chat
-# ----------------------------------------------------
+# Preflight OPTIONS route
 @app.options("/chat")
 async def chat_options():
     return Response(status_code=200)
 
 
-# ----------------------------------------------------
-# DEBUG ENDPOINT
-# ----------------------------------------------------
-@app.get("/debug/indexed")
-async def debug_indexed():
-    data = {"indexed_urls": [], "last_index_run": None, "total_chunks": None}
-
-    try:
-        stats = get_index_stats()
-        if isinstance(stats, dict):
-            data.update(stats)
-    except Exception as e:
-        logger.warning(f"get_index_stats() failed: {e}")
-
-    try:
-        docs = list_indexed_documents(limit=50)
-        urls = []
-        if isinstance(docs, list):
-            for d in docs:
-                url = d.get("url") or d.get("canonical") or d.get("path")
-                if url:
-                    urls.append(url)
-        data["indexed_urls"] = urls
-    except Exception as e:
-        logger.warning(f"list_indexed_documents() failed: {e}")
-
-    return data
-
-
-# ----------------------------------------------------
-# FEEDBACK ENDPOINT
-# ----------------------------------------------------
-@app.post("/feedback")
-async def collect_feedback(payload: dict = Body(...)):
-    return {"status": "ok"}
-
-
-# ----------------------------------------------------
-# REGENERATE ENDPOINT
-# ----------------------------------------------------
+# ----------------------------------------------------------
+# /regenerate — Widget’s “Try Again” Button
+# ----------------------------------------------------------
 @app.post("/regenerate")
 async def regen(payload: dict = Body(...)):
     query = (payload.get("query") or "").strip()
-
-    chroma_collection = get_kb_collection()
+    collection = get_kb_collection()
 
     (
         final_answer,
@@ -224,7 +177,7 @@ async def regen(payload: dict = Body(...)):
         cache_tuple,
         lang_code,
         lead_score,
-    ) = regenerate_answer(query, chroma_collection, history_queries="")
+    ) = regenerate_answer(query, collection, history_queries="")
 
     return {
         "response": final_answer,
@@ -232,63 +185,85 @@ async def regen(payload: dict = Body(...)):
         "distance": distance,
         "lead_score": lead_score,
         "metadata": meta_list,
+        "detected_lang": lang_code
     }
 
-# ----------------------------------------------------
-# DEMO BOOKING ENDPOINT
-# ----------------------------------------------------
-from app.demo_scheduler import save_demo_submission
 
+# ----------------------------------------------------------
+# /schedule-demo — Lead Form Submission
+# ----------------------------------------------------------
 @app.post("/schedule-demo")
 async def schedule_demo(payload: dict = Body(...)):
-    """
-    Stores demo booking info when lead_score >= 4.
-    No Google Meet or email logic yet.
-    """
     name = (payload.get("name") or "").strip()
     email = (payload.get("email") or "").strip()
     demo_type = (payload.get("demo_type") or "").strip()
 
-    # Basic validation
-    if not name or not email or not demo_type:
-        return {
-            "success": False,
-            "message": "Missing required fields."
-        }
+    if not all([name, email, demo_type]):
+        return {"success": False, "message": "Missing required fields."}
 
-    # Save to SQL database
     ok = save_demo_submission(name, email, demo_type)
 
-    if not ok:
-        return {
-            "success": False,
-            "message": "Failed to save demo booking."
-        }
-
     return {
-        "success": True,
-        "message": "Demo booking saved successfully."
+        "success": ok,
+        "message": "Saved successfully." if ok else "Failed to save."
     }
 
+
+# ----------------------------------------------------------
+# /lead — Widget Lead Modal (High Intent)
+# ----------------------------------------------------------
 @app.post("/lead")
 async def save_lead(payload: dict = Body(...)):
-    from app.FastAPI_Analytics import log_lead_event
-
-    name = payload.get("name", "")
-    number = payload.get("number")
-    email = payload.get("email")
-    org = payload.get("org")
-    demo_type = payload.get("demo_type")
-
-    # Basic lead score = 5 (high intent)
-    score = 5.0  
+    name = payload.get("name", "Anonymous")
 
     log_lead_event(
         query=f"Lead: {name}",
-        score=score,
+        score=5.0,
         contact_requested=True,
         rag_distance=None,
         turns=None
     )
 
     return {"status": "ok", "message": "Lead saved"}
+
+
+# ----------------------------------------------------------
+# DEBUG ENDPOINT — Widget Debug Panel
+# ----------------------------------------------------------
+@app.get("/debug/indexed")
+async def debug_indexed():
+    out = {"indexed_urls": [], "collections": [], "total_collections": 0}
+
+    try:
+        stats = get_index_stats()
+        out.update(stats)
+    except Exception as e:
+        logger.warning(f"Debug stats failed: {e}")
+
+    try:
+        docs = list_indexed_documents(limit=50)
+        urls = []
+
+        for d in docs:
+            url = (
+                d["metadata"].get("url")
+                or d["metadata"].get("canonical")
+                or d["metadata"].get("path")
+            )
+            if url:
+                urls.append(url)
+
+        out["indexed_urls"] = urls
+
+    except Exception as e:
+        logger.warning(f"Debug doc list failed: {e}")
+
+    return out
+
+
+# ----------------------------------------------------------
+# /feedback — Widget Thumbs Up/Down
+# ----------------------------------------------------------
+@app.post("/feedback")
+async def feedback(_: dict = Body(...)):
+    return {"status": "ok"}

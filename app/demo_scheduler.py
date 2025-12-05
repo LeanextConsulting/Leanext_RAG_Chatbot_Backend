@@ -1,32 +1,32 @@
+# app/demo_scheduler.py
 """
-Demo Scheduler Module (Minimal Version for Lead Score-Based Triggering)
-
-Current Purpose:
-- Store demo booking submissions in the analytics database under 'demo_schedule'.
-- No calendar creation, no email sending, no API dependencies.
-
-Later:
-- We can re-enable Google Meet + email from this same file without breaking anything.
+Demo Scheduler Module — Railway Safe
+Stores demo booking submissions in /data/demo.db
+No Google Calendar, no emails — minimal, stable.
 """
 
+import sqlite3
 import logging
 import time
-import sqlite3
-from typing import Optional
+import threading
+import os
 
-from app.Day_19_A import ANALYTICS_DB_PATH
+DEMO_DB_PATH = "/data/demo.db"
+_lock = threading.Lock()
+
+os.makedirs("/data", exist_ok=True)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 
-# --------------------------------------------------------
-# 1. Ensure demo_schedule table exists
-# --------------------------------------------------------
-
-def _init_demo_schedule_table():
+# ------------------------------------------------------------
+# 1. Initialize DB
+# ------------------------------------------------------------
+def init_demo_db():
     try:
-        conn = sqlite3.connect(ANALYTICS_DB_PATH, timeout=5)
+        conn = sqlite3.connect(DEMO_DB_PATH, check_same_thread=False, timeout=5)
         cur = conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL;")
         cur.execute("""
             CREATE TABLE IF NOT EXISTS demo_schedule (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,75 +38,39 @@ def _init_demo_schedule_table():
         """)
         conn.commit()
         conn.close()
-        logging.info("[Demo Scheduler] demo_schedule table ready.")
+        logging.info("[Demo Scheduler] DB initialized.")
     except Exception as e:
-        logging.error(f"[Demo Scheduler] Failed to initialize table: {e}")
+        logging.error(f"[Demo Scheduler] DB init failed: {e}")
 
 
-# Run table initialization immediately
-_init_demo_schedule_table()
+# Auto-initialize
+init_demo_db()
 
 
-# --------------------------------------------------------
-# 2. Store demo submission (NO API / NO Google / NO Email)
-# --------------------------------------------------------
-
+# ------------------------------------------------------------
+# 2. Save demo submission
+# ------------------------------------------------------------
 def save_demo_submission(name: str, email: str, demo_type: str) -> bool:
-    """
-    Stores the user-submitted demo request when lead_score >= 4.
-    This function is intentionally minimal and safe.
-    """
-    if not email or not name or not demo_type:
-        logging.warning("[Demo Scheduler] Missing required fields. Skipping save.")
+    if not all([name, email, demo_type]):
+        logging.warning("[Demo Scheduler] Missing required fields.")
         return False
 
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
     try:
-        timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with _lock:
+            conn = sqlite3.connect(DEMO_DB_PATH, check_same_thread=False, timeout=5)
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO demo_schedule (timestamp, name, email, demo_type)
+                VALUES (?, ?, ?, ?)
+            """, (timestamp, name, email, demo_type))
+            conn.commit()
+            conn.close()
 
-        conn = sqlite3.connect(ANALYTICS_DB_PATH, timeout=5)
-        cur = conn.cursor()
-
-        cur.execute(
-            """
-            INSERT INTO demo_schedule (timestamp, name, email, demo_type)
-            VALUES (?, ?, ?, ?);
-            """,
-            (timestamp, name, email, demo_type)
-        )
-
-        conn.commit()
-        conn.close()
-
-        logging.info(f"[Demo Scheduler] Demo submission saved for {name} ({email})")
+        logging.info(f"[Demo Scheduler] Saved demo request for {name}")
         return True
 
     except Exception as e:
-        logging.error(f"[Demo Scheduler] Failed to save submission: {e}")
+        logging.error(f"[Demo Scheduler] Failed to save demo: {e}")
         return False
-
-
-# --------------------------------------------------------
-# 3. Optional: Retrieval for debug
-# --------------------------------------------------------
-
-def get_recent_demo_submissions(limit: int = 50):
-    try:
-        conn = sqlite3.connect(ANALYTICS_DB_PATH)
-        cur = conn.cursor()
-
-        cur.execute(
-            """
-            SELECT timestamp, name, email, demo_type
-            FROM demo_schedule
-            ORDER BY id DESC
-            LIMIT ?;
-            """,
-            (limit,)
-        )
-        rows = cur.fetchall()
-        conn.close()
-        return rows
-
-    except Exception as e:
-        logging.error(f"[Demo Scheduler] Failed to load submissions: {e}")
-        return []

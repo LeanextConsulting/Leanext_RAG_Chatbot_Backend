@@ -1,11 +1,9 @@
 #!/bin/bash
 
-echo "🚀 Starting Leanext RAG FastAPI Backend..."
+echo "Starting Leanext RAG Backend..."
 
-# Render provides PORT automatically; fall back to 8000 for local debugging
 PORT=${PORT:-8000}
 
-# Use Gunicorn with Uvicorn workers → production safe & Render recommended
 exec gunicorn app.main:app \
     --workers 1 \
     --worker-class uvicorn.workers.UvicornWorker \

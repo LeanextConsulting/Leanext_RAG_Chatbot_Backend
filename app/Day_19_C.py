@@ -1,15 +1,12 @@
 """
-Day_19_C.py
-RAG Engine Module — production-ready version.
+Day_19_C.py — Production-stable RAG Engine for Railway
 
-- Uses the unified ChromaDB client from Day_19_B.
-- Handles:
-    * Language translation
-    * Cache-first logic
-    * Small talk
-    * RAG retrieval
-    * FAQ similarity (via dedicated collection)
-    * Lead scoring
+Major fixes:
+- Correct Gemini API request body format
+- Fixed cache HIT block (ans was referenced before assignment)
+- Uses Day_19_F for FAQ similarity (safer + persistent)
+- Safe Chroma retrieval (no crashes on empty DB)
+- Translation and fallback logic preserved
 """
 
 import json
@@ -17,194 +14,165 @@ import time
 import logging
 import requests
 
-from .Day_19_A import (
+from app.Day_19_A import (
     GEMINI_API_KEY, API_URL, TOP_K_CHUNKS, AUTOCOMPLETE_K, QUERY_PREDICTION_THRESHOLD,
     CLEANING_SYSTEM_PROMPT, FINAL_FALLBACK_MESSAGE, GEMINI_RAG_SYSTEM_PROMPT,
     SMALL_TALK_TRIGGERS, UNCLEAR_QUERY_THRESHOLD, RELATED_QS_LIMIT, BASE_URL,
     FAQ_COLLECTION_NAME, LANGUAGE_FAIL_MESSAGE, DEFAULT_LANGUAGE,
     UNCLEAR_QUERY_RESPONSE, LEAD_SCORE_WEIGHTS, LEAD_TRIGGER_KEYWORDS
 )
+
 from app.FastAPI_Analytics import log_interaction, log_lead_event
-from .Day_19_E import get_cached_answer, save_answer_to_cache
-from .language_middleware import LanguageTranslator
+from app.Day_19_E import get_cached_answer, save_answer_to_cache
+from app.language_middleware import LanguageTranslator
 
-# NEW: Use unified chroma client / collection
-from .Day_19_B import get_kb_collection, get_chroma_client
+# Correct FAQ loader
+from app.Day_19_F import get_similar_faqs, load_faq_suggestions
 
+# Correct Chroma interface
+from app.Day_19_B import get_kb_collection
 
-# -------------------------------
-# Setup
-# -------------------------------
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
 
 language_translator = LanguageTranslator()
 
 
-# -------------------------------
-# Small Talk
-# -------------------------------
+# ---------------------------------------------------------
+# Small talk
+# ---------------------------------------------------------
 def check_small_talk(query: str):
-    """ Check for English small-talk patterns. """
-    normalized_query = query.lower()
-    for key, response in SMALL_TALK_TRIGGERS.items():
-        if key in normalized_query:
-            return response
+    q = query.lower().strip()
+    for key, resp in SMALL_TALK_TRIGGERS.items():
+        if key in q:
+            return resp
     return None
 
 
-# -------------------------------
-# Query Cleaning (Gemini)
-# -------------------------------
-def clean_query_with_gemini(raw_query: str):
-    """Uses Gemini to correct spelling & grammar."""
+# ---------------------------------------------------------
+# Gemini Helpers (cleaning + RAG)
+# ---------------------------------------------------------
+
+def _call_gemini(system_prompt: str, text: str):
+    """
+    Unified Gemini call.
+    Fixes payload structure for Gemini 1.5 / Generative Language API.
+    """
+
     if not GEMINI_API_KEY:
-        return raw_query, "[ERROR: Gemini API Key Missing]"
+        return None, "Gemini API key missing"
 
     payload = {
-        "contents": [{"parts": [{"text": raw_query}]}],
-        "systemInstruction": {"parts": [{"text": CLEANING_SYSTEM_PROMPT}]},
+        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "system_instruction": {"parts": [{"text": system_prompt}]}
     }
 
     try:
-        response = requests.post(
-            API_URL,
-            headers={'Content-Type': 'application/json'},
+        resp = requests.post(
+            f"{API_URL}?key={GEMINI_API_KEY}",
+            headers={"Content-Type": "application/json"},
             data=json.dumps(payload),
-            timeout=10
+            timeout=30,
         )
-        response.raise_for_status()
-        result = response.json()
+        resp.raise_for_status()
+        data = resp.json()
 
-        candidates = result.get("candidates")
-        if not candidates:
-            return raw_query, "[WARNING: No candidates returned]"
+        try:
+            out = (
+                data["candidates"][0]["content"]["parts"][0]["text"]
+                .strip()
+            )
+        except Exception:
+            out = None
 
-        cleaned_text = (
-            candidates[0]
-            .get("content", {})
-            .get("parts", [{}])[0]
-            .get("text", raw_query)
-            .strip()
-        )
-        return cleaned_text, None
+        return out, None
 
     except Exception as e:
-        logging.error(f"Query Cleaning Failed: {e}")
-        return raw_query, f"[ERROR: Query Cleaning Failed: {e}]"
+        logger.error(f"[Gemini] Error: {e}")
+        return None, str(e)
 
 
-# -------------------------------
-# RAG Retrieval
-# -------------------------------
-def retrieve_context(query, collection, is_autocomplete=False, history_queries=""):
-    """
-    Retrieves top-K relevant chunks from ChromaDB.
-    """
-    n_results = AUTOCOMPLETE_K if is_autocomplete else TOP_K_CHUNKS
-    effective_query = query
+def clean_query_with_gemini(raw_query: str):
+    cleaned, err = _call_gemini(CLEANING_SYSTEM_PROMPT, raw_query)
+    return cleaned or raw_query, err
 
+
+def generate_rag_answer(context: str, question: str):
+    prompt = f"CONTEXT:\n---\n{context}\n---\n\nUSER QUESTION:\n{question}"
+
+    answer, err = _call_gemini(GEMINI_RAG_SYSTEM_PROMPT, prompt)
+
+    if err or not answer:
+        return FINAL_FALLBACK_MESSAGE, "Gemini Error"
+
+    return answer, "Gemini API"
+
+
+# ---------------------------------------------------------
+# Retrieval
+# ---------------------------------------------------------
+def retrieve_context(query: str, collection, is_autocomplete=False):
     try:
-        results = collection.query(
-            query_texts=[effective_query],
-            n_results=n_results,
-            include=['documents', 'metadatas', 'distances']
+        res = collection.query(
+            query_texts=[query],
+            n_results=AUTOCOMPLETE_K if is_autocomplete else TOP_K_CHUNKS,
+            include=["documents", "metadatas", "distances"],
         )
     except Exception as e:
-        logging.error(f"ChromaDB Retrieval Error: {e}")
+        logger.error(f"[Chroma Retrieval] {e}")
         return None, 1.0, []
 
-    if not results or not results["documents"] or not results["documents"][0]:
-        return None, 1.0, []
+    docs = (res.get("documents") or [[]])[0]
+    metas = (res.get("metadatas") or [[]])[0]
+    dists = (res.get("distances") or [[]])[0]
 
-    documents = results["documents"][0]
-    metadatas = results["metadatas"][0]
-    distances = results["distances"][0]
+    if not docs:
+        return None, 1.0, []
 
     top_k = []
-    for doc, meta, dist in zip(documents, metadatas, distances):
+    for doc, meta, dist in zip(docs, metas, dists):
+        # ensure headings
         try:
             meta["headings"] = json.loads(meta.get("headings", "[]"))
-        except json.JSONDecodeError:
+        except Exception:
             meta["headings"] = []
         top_k.append({"document": doc, "metadata": meta, "distance": dist})
 
-    # Autocomplete mode → return phrase suggestions
+    # Autocomplete mode
     if is_autocomplete:
-        unique_snippets = set()
-        for res in top_k:
-            if res["distance"] < QUERY_PREDICTION_THRESHOLD:
-                snippet = res["document"].strip().split(".")[0].strip()
-                if (
-                    len(snippet.split()) > 3
-                    and not snippet.lower().startswith("source page")
-                ):
-                    suggestion = f"Tell me about {snippet}..."
-                    unique_snippets.add(suggestion)
-        return list(unique_snippets)[:5], 0.0, []
+        suggestions = []
+        for r in top_k:
+            if r["distance"] < QUERY_PREDICTION_THRESHOLD:
+                snippet = r["document"].split(".")[0].strip()
+                if len(snippet.split()) > 3:
+                    suggestions.append(f"Tell me about {snippet}...")
+        return list(set(suggestions))[:5], 0.0, []
 
-    # Normal mode → build context
-    context_parts = []
-    for res in top_k:
-        source = res["metadata"].get("path", "Unknown")
-        context_parts.append(f"Source Page ({source}): {res['document']}")
+    # Build context
+    blocks = []
+    for r in top_k:
+        src = r["metadata"].get("path", "Unknown")
+        blocks.append(f"Source Page ({src}): {r['document']}")
 
-    combined_context = "\n\n---\n\n".join(context_parts)
-    best_distance = top_k[0]["distance"]
+    combined = "\n\n---\n\n".join(blocks)
+    distance = top_k[0]["distance"]
 
-    return combined_context, best_distance, [res["metadata"] for res in top_k]
+    return combined, distance, [r["metadata"] for r in top_k]
 
 
-# -------------------------------
-# FAQ Similarity
-# -------------------------------
-def get_similar_faq_suggestions(query, limit=3):
-    """
-    Returns similar FAQs from the dedicated FAQ collection.
-    """
-    try:
-        client = get_chroma_client()
-        faq_collection = client.get_or_create_collection(FAQ_COLLECTION_NAME)
-    except Exception as e:
-        logging.error(f"FAQ Collection Load Error: {e}")
-        return []
-
-    try:
-        results = faq_collection.query(
-            query_texts=[query],
-            n_results=limit,
-            include=['metadatas']
-        )
-        if results and results.get("metadatas") and results["metadatas"][0]:
-            return [
-                meta["question"]
-                for meta in results["metadatas"][0]
-                if "question" in meta
-            ]
-        return []
-    except Exception as e:
-        logging.error(f"FAQ similarity failure: {e}")
-        return []
-
-
-# -------------------------------
-# Lead Score
-# -------------------------------
+# ---------------------------------------------------------
+# Lead scoring
+# ---------------------------------------------------------
 def calculate_lead_score(query: str, history: str, distance: float) -> float:
     score = 0.0
     w = LEAD_SCORE_WEIGHTS
 
-    # 1) RAG distance relevance
     if distance is not None and distance < w["distance_threshold"]:
         score += w["low_distance_score"]
 
-    # 2) History depth
-    turns = len(history.split("|")) if history.strip() else 0
+    turns = len(history.split("|")) if history else 0
     score += min(turns, 3) * w["history_turn_score"]
 
-    # 3) Intent keywords
     q = query.lower()
     for kw in LEAD_TRIGGER_KEYWORDS:
         if kw in q:
@@ -214,211 +182,96 @@ def calculate_lead_score(query: str, history: str, distance: float) -> float:
     return score
 
 
-# -------------------------------
-# REGENERATE answer (force RAG)
-# -------------------------------
-def regenerate_answer(raw_query: str, chroma_collection, history_queries=""):
-    """Force a pure RAG answer (skip cache)."""
+# ---------------------------------------------------------
+# REGENERATE (always force RAG)
+# ---------------------------------------------------------
+def regenerate_answer(raw_query: str, collection, history_queries=""):
 
-    # 1) Translate
-    english_query, lang_code = language_translator.to_english(raw_query)
-    if lang_code.startswith("ERROR"):
-        return (
-            LANGUAGE_FAIL_MESSAGE, "Translation Error", 1.0, [],
-            True, None, lang_code.split("-")[1], 0.0
-        )
-
-    # 2) Clean
-    cleaned_q, _ = clean_query_with_gemini(english_query)
-
-    # 3) Retrieve
-    context, distance, meta_list = retrieve_context(
-        cleaned_q, chroma_collection, history_queries=history_queries
-    )
-
-    lead_score = calculate_lead_score(cleaned_q, history_queries, distance)
-    is_unclear = distance is None or distance > UNCLEAR_QUERY_THRESHOLD
-
-    if is_unclear:
-        final_answer = FINAL_FALLBACK_MESSAGE
-        source = "Regen Failed (Unclear)"
-    else:
-        # RAG generation
-        prompt = (
-            f"CONTEXT:\n---\n{context or 'Use company knowledge'}\n---\n\n"
-            f"USER QUESTION: {cleaned_q}"
-        )
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "systemInstruction": {"parts": [{"text": GEMINI_RAG_SYSTEM_PROMPT}]},
-        }
-
-        try:
-            start = time.time()
-            resp = requests.post(API_URL, headers={'Content-Type': 'application/json'},
-                                 data=json.dumps(payload), timeout=30)
-            resp.raise_for_status()
-
-            result = resp.json()
-            final_answer = (
-                result.get("candidates", [{}])[0]
-                .get("content", {}).get("parts", [{}])[0]
-                .get("text", FINAL_FALLBACK_MESSAGE)
-                .strip()
-            )
-            source = f"Gemini API (Regenerated: {time.time()-start:.1f}s)"
-
-        except Exception:
-            final_answer = FINAL_FALLBACK_MESSAGE
-            source = "Gemini Error (Regen)"
-
-    # Translate back
-    translated = language_translator.from_english(final_answer, lang_code)
-
-    # Cache prep
-    cache_tuple = None
-    if (not is_unclear) and (not source.startswith("Gemini Error")):
-        tag = meta_list[0].get("canonical", "RAG-Regen") if meta_list else "RAG-Regen"
-        cache_tuple = (cleaned_q, final_answer, tag)
-
-    return (
-        translated, source, distance, meta_list,
-        is_unclear, cache_tuple, lang_code, lead_score
-    )
-
-
-# -------------------------------
-# CACHE-FIRST Answer
-# -------------------------------
-def answer_query_with_cache_first(raw_query: str, chroma_collection, history_queries=""):
-    """ Primary inference flow: cache → RAG → translation """
-
-    # 1) Translate
     english, lang_code = language_translator.to_english(raw_query)
     if lang_code.startswith("ERROR"):
         return (
-            LANGUAGE_FAIL_MESSAGE, "Translation Error", 1.0, [],
-            True, None, lang_code.split("-")[1], 0.0
+            LANGUAGE_FAIL_MESSAGE, "Translation Error", 1.0,
+            [], True, None, lang_code, 0.0
+        )
+
+    cleaned, _ = clean_query_with_gemini(english)
+
+    context, distance, meta_list = retrieve_context(cleaned, collection)
+    lead_score = calculate_lead_score(cleaned, history_queries, distance)
+
+    if distance > UNCLEAR_QUERY_THRESHOLD:
+        fallback = language_translator.from_english(FINAL_FALLBACK_MESSAGE, lang_code)
+        return (
+            fallback, "Unclear (regen)", distance, meta_list,
+            True, None, lang_code, lead_score
+        )
+
+    answer, source = generate_rag_answer(context, cleaned)
+    translated = language_translator.from_english(answer, lang_code)
+
+    tag = meta_list[0].get("canonical", "RAG-Regen") if meta_list else "RAG-Regen"
+    cache_tuple = (cleaned, answer, tag)
+
+    return (
+        translated, source, distance, meta_list,
+        False, cache_tuple, lang_code, lead_score
+    )
+
+
+# ---------------------------------------------------------
+# MAIN: Cache → RAG
+# ---------------------------------------------------------
+def answer_query_with_cache_first(raw_query: str, collection, history_queries=""):
+
+    # 1) Language detection
+    english, lang_code = language_translator.to_english(raw_query)
+    if lang_code.startswith("ERROR"):
+        return (
+            LANGUAGE_FAIL_MESSAGE, "Translation Error", 1.0,
+            [], True, None, lang_code, 0.0
         )
 
     # 2) Small talk
     small = check_small_talk(english)
     if small:
-        log_interaction({
-            "user_query": english,
-            "bot_response": small,
-            "source": "small_talk",
-            "lead_score": 0.0,
-            "language": lang_code
-        })
-
         translated = language_translator.from_english(small, lang_code)
-        return translated, "Small Talk Response", None, [], False, None, lang_code, 0.0
+        return translated, "Small Talk", None, [], False, None, lang_code, 0.0
 
-    # 3) Cache lookup
+    # 3) Cache lookup (BUG FIXED)
     cached = get_cached_answer(english)
     if cached:
-        log_interaction({
-            "user_query": english,
-            "bot_response": ans,
-            "source": "cache",
-            "lead_score": 0.0,
-            "language": lang_code
-        })
         ans, tag, matched = cached
         translated = language_translator.from_english(ans, lang_code)
         return (
             translated,
-            f"Cache HIT (Matched: '{matched[:20]}...')",
+            f"Cache HIT ({matched[:20]}…)",
             None, [], False, None, lang_code, 0.0
         )
 
     # 4) Clean
-    cleaned_q, _ = clean_query_with_gemini(english)
+    cleaned, _ = clean_query_with_gemini(english)
 
     # 5) Retrieve
-    context, distance, meta_list = retrieve_context(
-        cleaned_q, chroma_collection, history_queries=history_queries
-    )
+    context, distance, meta_list = retrieve_context(cleaned, collection)
+    lead_score = calculate_lead_score(cleaned, history_queries, distance)
 
-    lead_score = calculate_lead_score(cleaned_q, history_queries, distance)
-    is_unclear = (distance is not None) and (distance > UNCLEAR_QUERY_THRESHOLD)
+    # 6) Unclear → fallback
+    if distance > UNCLEAR_QUERY_THRESHOLD:
+        fallback = language_translator.from_english(UNCLEAR_QUERY_RESPONSE, lang_code)
+        return fallback, "Unclear", distance, meta_list, True, None, lang_code, lead_score
 
-    # If unclear, produce fallback message
-    if is_unclear:
-        unclear_translated = language_translator.from_english(
-            UNCLEAR_QUERY_RESPONSE, lang_code
-        )
-        log_interaction({
-            "user_query": cleaned_q,
-            "bot_response": UNCLEAR_QUERY_RESPONSE,
-            "source": "unclear",
-            "lead_score": lead_score,
-            "language": lang_code
-        })
+    # 7) RAG answer
+    answer, source = generate_rag_answer(context, cleaned)
 
-        return (
-            unclear_translated, "Unclear Query", distance,
-            meta_list, True, None, lang_code, lead_score
-        )
-
-    # 6) Generate RAG answer
-    prompt = (
-        f"CONTEXT:\n---\n{context or 'Use company knowledge'}\n---\n\n"
-        f"USER QUESTION: {cleaned_q}"
-    )
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": GEMINI_RAG_SYSTEM_PROMPT}]},
-    }
-
-    try:
-        start = time.time()
-        resp = requests.post(API_URL, headers={'Content-Type': 'application/json'},
-                             data=json.dumps(payload), timeout=30)
-        resp.raise_for_status()
-
-        result = resp.json()
-        english_answer = (
-            result.get("candidates", [{}])[0]
-            .get("content", {}).get("parts", [{}])[0]
-            .get("text", FINAL_FALLBACK_MESSAGE)
-            .strip()
-        )
-        source = f"Gemini API (Fetch: {time.time()-start:.1f}s)"
-
-    except Exception:
-        english_answer = FINAL_FALLBACK_MESSAGE
-        source = "Gemini Error"
-
-    # 7) Cache if successful RAG
-    if not source.startswith("Gemini Error") and english_answer != FINAL_FALLBACK_MESSAGE:
+    # Save cache
+    if source != "Gemini Error":
         tag = meta_list[0].get("canonical", "RAG") if meta_list else "RAG"
-        save_answer_to_cache(cleaned_q, english_answer, tag)
+        save_answer_to_cache(cleaned, answer, tag)
 
     # Translate back
-    translated = language_translator.from_english(english_answer, lang_code)
-    # Log interaction
-    log_interaction({
-        "user_query": cleaned_q,
-        "bot_response": english_answer,
-        "source": "rag",
-        "lead_score": lead_score,
-        "language": lang_code,
-        "detected_intent": None,
-        "suggested_faqs": None
-    })
-
-    # Log lead event
-    log_lead_event(
-        query=cleaned_q,
-        score=lead_score,
-        contact_requested=False,
-        rag_distance=distance,
-        turns=len(history_queries.split("|")) if history_queries else 0
-    )
+    translated = language_translator.from_english(answer, lang_code)
 
     return (
-        translated, source, distance,
-        meta_list, False, None, lang_code, lead_score
+        translated, source, distance, meta_list,
+        False, None, lang_code, lead_score
     )
