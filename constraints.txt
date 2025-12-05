@@ -1,3 +1,37 @@
-pydantic==1.10.13
+# ===============================
+# Core Framework Compatibility
+# ===============================
+
+# FastAPI 0.110.0 requires:
+#   starlette >=0.36.3,<0.37.0
+#   pydantic <2.0.0
 starlette>=0.36.3,<0.37.0
-numpy<2
+pydantic==1.10.13
+typing-extensions>=4.5.0
+
+# ===============================
+# NumPy Constraint for Chroma + Transformers
+# ===============================
+numpy<2.0.0
+
+# ===============================
+# ChromaDB & Sentence Transformers
+# ===============================
+# They must not force PyTorch GPU or NumPy 2.x
+chromadb==0.4.22
+sentence-transformers==2.2.2
+
+# ===============================
+# Google API libs (no constraints needed because they bring no conflicts)
+# ===============================
+google-auth==2.29.0
+google-auth-oauthlib==1.2.0
+google-api-python-client==2.128.0
+protobuf==4.25.3
+
+# ===============================
+# Misc safe constraints
+# ===============================
+requests==2.31.0
+beautifulsoup4==4.12.3
+python-dotenv==1.0.1
