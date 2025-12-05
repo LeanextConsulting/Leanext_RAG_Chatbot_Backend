@@ -1,31 +1,55 @@
 # Dockerfile
-# Use a lightweight Python base image (Python 3.11 matches your runtime.txt)
+
+# --- Stage 1: Builder (Installs ALL Dependencies) ---
+FROM python:3.11-slim as builder
+
+WORKDIR /opt/app
+
+# 1. Install Build Tools (Needed for Chroma/numpy/scipy compilation)
+# We combine these into one RUN command to create a single layer and use caching efficiently.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean
+
+# 2. Setup VIRTUAL ENVIRONMENT (Crucial for isolation)
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# 3. Copy Dependencies
+COPY requirements.txt .
+COPY constraints.txt .
+
+# 4. Install RAG Dependencies (Forcing CPU-Only)
+# We use --no-cache-dir to minimize build cache size
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir torch==2.3.1+cpu --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir -r requirements.txt -c constraints.txt --find-links https://download.pytorch.org/whl/cpu
+
+# 5. Pre-download Embedding Model (Avoids model download during cold start)
+# This model (used by Sentence-Transformers) is small but must be cached in the image layer.
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
+
+# ----------------------------------------------------------------------
+# --- Stage 2: Runtime (Final Image - Smallest Possible Size) ---
+# Start from a clean, fresh base image
 FROM python:3.11-slim
 
-# Set environment variable for unbuffered output
-ENV PYTHONUNBUFFERED 1
-
-# Set the working directory
 WORKDIR /app
 
-# --- 1. Prepare Dependencies and Install PyTorch CPU ONLY ---
-# Copy dependency files first to maximize Docker layer caching
-COPY requirements.txt requirements.txt
-COPY constraints.txt constraints.txt
+# 1. Copy ONLY the Installed Dependencies (the venv site-packages) from the Builder Stage
+# This leaves behind the build-essential, apt cache, and pip cache.
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
 
-# The crucial step: Install PyTorch CPU-only first. 
-# This leverages the dedicated index and prevents downloading the massive GPU files.
-# We are installing a generic, stable CPU version (2.3.1).
-RUN pip install torch==2.3.1+cpu --index-url https://download.pytorch.org/whl/cpu
-
-# --- 2. Install the Rest of the RAG Dependencies ---
-# Install all other packages, using the constraints and linking back to the PyTorch cache.
-RUN pip install -r requirements.txt -c constraints.txt --find-links https://download.pytorch.org/whl/cpu
-
-# --- 3. Copy Application Code and Pre-built Data ---
-# Copy the rest of the application, including the pre-built chroma_db_leanext
+# 2. Copy the Application Code and Pre-built Chroma Data
+# The pre-built KB files are the 'models' for the RAG app.
 COPY . /app
 
-# --- 4. Define Startup Command ---
-# This executes your existing production startup script (Gunicorn/Uvicorn).
+# 3. Final Health Check (Ensure Chroma's volume path exists)
+RUN mkdir -p /mnt/data
+
+# 4. Define Startup Command
 CMD ["bash", "start.sh"]
