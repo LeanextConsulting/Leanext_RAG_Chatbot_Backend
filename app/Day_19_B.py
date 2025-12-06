@@ -89,6 +89,9 @@ _PREFERRED_COLLECTION_NAMES = [
 # -------------------------------------------------
 # Client
 # -------------------------------------------------
+import os
+os.environ["ANONYMIZED_TELEMETRY"] = "False"
+
 def get_chroma_client() -> PersistentClient:
     """
     Returns a singleton Chroma PersistentClient.

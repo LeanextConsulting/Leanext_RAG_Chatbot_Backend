@@ -89,7 +89,9 @@ def load_faq_suggestions(max_items: int = 100) -> List[Dict[str, Any]]:
     faq_col = get_faq_collection()
 
     try:
-        data = faq_col.get(include=["documents", "metadatas", "ids"])
+        data = faq_col.get(include=["documents", "metadatas"])
+        ids = data.get("ids") or []
+
     except Exception as e:
         logging.error(f"[FAQ] .get() failed: {e}")
         _cached_faq_docs = []
@@ -100,9 +102,10 @@ def load_faq_suggestions(max_items: int = 100) -> List[Dict[str, Any]]:
             return value[0]
         return value or []
 
-    ids = normalize(data.get("ids"))
-    docs = normalize(data.get("documents"))
-    metas = normalize(data.get("metadatas"))
+    ids = data.get("ids", [])
+    docs = normalize(data.get("documents", [])) or []
+    metas = normalize(data.get("metadatas", [])) or []
+
 
     result = []
     for _id, doc, meta in zip(ids, docs, metas):

@@ -268,7 +268,7 @@ def build_faq_collection():
     try:
         client.delete_collection(FAQ_COLLECTION_NAME)
     except:
-        passew
+        pass
 
     embed_fn = SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL_NAME)
     col = client.get_or_create_collection(

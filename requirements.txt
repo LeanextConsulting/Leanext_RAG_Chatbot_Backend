@@ -7,7 +7,7 @@ typing-extensions>=4.5.0
 # Server
 uvicorn==0.23.2
 gunicorn==23.0.0
-
+"
 # Core ML / RAG
 numpy==1.26.4
 chromadb==0.4.22
