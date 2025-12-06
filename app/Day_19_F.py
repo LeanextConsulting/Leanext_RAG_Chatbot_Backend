@@ -10,6 +10,8 @@ Safe behaviors:
 - Always returns stable structures
 """
 
+# v4 - forced rebuild
+
 import logging
 from typing import Any, Dict, List, Optional, Union, Protocol
 
@@ -22,7 +24,7 @@ from app.Day_19_B import get_chroma_client
 # ---------------------------
 class Collection(Protocol):
     name: str
-    def get(self, include: List[str]) -> Dict[str, Any]: ...
+    def get(self, ds=None, where=None, include=None) -> Dict[str, Any]: ...
     def query(
         self,
         query_texts: List[str],
@@ -141,7 +143,7 @@ def get_similar_faqs(query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         res = faq_col.query(
             query_texts=[query],
             n_results=top_k,
-            include=["documents", "metadatas", "distances", "ids"]
+            include=["documents", "metadatas", "distances"]
         )
     except Exception as e:
         logging.warning(f"[FAQ] Query failure: {e}")
