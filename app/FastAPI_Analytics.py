@@ -12,10 +12,10 @@ import time
 import os
 import logging
 
-ANALYTICS_DB = "/data/analytics.db"
+from app.Day_19_A import ANALYTICS_DB_PATH
 _lock = threading.Lock()
 
-os.makedirs("/data", exist_ok=True)
+os.makedirs(os.path.dirname(ANALYTICS_DB_PATH), exist_ok=True)
 logging.basicConfig(level=logging.INFO)
 
 
@@ -24,7 +24,7 @@ logging.basicConfig(level=logging.INFO)
 # -----------------------------------------------------
 def init_analytics_db():
     try:
-        conn = sqlite3.connect(ANALYTICS_DB, check_same_thread=False, timeout=5)
+        conn = sqlite3.connect(ANALYTICS_DB_PATH, check_same_thread=False, timeout=5)
         cur = conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL;")
 
@@ -69,7 +69,7 @@ init_analytics_db()
 def log_interaction(data: dict):
     try:
         with _lock:
-            conn = sqlite3.connect(ANALYTICS_DB, check_same_thread=False, timeout=5)
+            conn = sqlite3.connect(ANALYTICS_DB_PATH, check_same_thread=False, timeout=5)
             cur = conn.cursor()
             cur.execute("""
                 INSERT INTO interactions (timestamp, user_query, bot_response, source, lead_score, language)
@@ -94,7 +94,7 @@ def log_interaction(data: dict):
 def log_lead_event(query, score, contact_requested, rag_distance, turns):
     try:
         with _lock:
-            conn = sqlite3.connect(ANALYTICS_DB, check_same_thread=False, timeout=5)
+            conn = sqlite3.connect(ANALYTICS_DB_PATH, check_same_thread=False, timeout=5)
             cur = conn.cursor()
             cur.execute("""
                 INSERT INTO leads (timestamp, query, score, contact_requested, rag_distance, turns)

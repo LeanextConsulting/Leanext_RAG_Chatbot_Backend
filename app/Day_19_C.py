@@ -1,5 +1,5 @@
 """
-Day_19_C.py — Production-stable RAG Engine for Railway
+Day_19_C.py – Production-stable RAG Engine for Railway
 
 Major fixes:
 - Correct Gemini API request body format
@@ -7,6 +7,7 @@ Major fixes:
 - Uses Day_19_F for FAQ similarity (safer + persistent)
 - Safe Chroma retrieval (no crashes on empty DB)
 - Translation and fallback logic preserved
+- FIXED: All return paths now return 9 values consistently
 """
 
 import json
@@ -192,7 +193,7 @@ def regenerate_answer(raw_query: str, collection, history_queries=""):
     if lang_code.startswith("ERROR"):
         return (
             LANGUAGE_FAIL_MESSAGE, "Translation Error", 1.0,
-            [], True, None, lang_code, 0.0
+            [], None, True, None, lang_code, 0.0
         )
 
     cleaned, _ = clean_query_with_gemini(english)
@@ -204,7 +205,7 @@ def regenerate_answer(raw_query: str, collection, history_queries=""):
         fallback = language_translator.from_english(FINAL_FALLBACK_MESSAGE, lang_code)
         return (
             fallback, "Unclear (regen)", distance, meta_list,
-            True, None, lang_code, lead_score
+            None, True, None, lang_code, lead_score
         )
 
     answer, source = generate_rag_answer(context, cleaned)
@@ -215,12 +216,12 @@ def regenerate_answer(raw_query: str, collection, history_queries=""):
 
     top_meta = meta_list[0] if meta_list else {}
     related_page = {
-            "title": top_meta.get("title"),
-            "url": top_meta.get("canonical") or top_meta.get("url")
-        }
+        "title": top_meta.get("title"),
+        "url": top_meta.get("canonical") or top_meta.get("url")
+    } if top_meta else None
     
     return (
-        translated, source, distance, meta_list,related_page,
+        translated, source, distance, meta_list, related_page,
         False, cache_tuple, lang_code, lead_score
     )
 
@@ -235,14 +236,17 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
     if lang_code.startswith("ERROR"):
         return (
             LANGUAGE_FAIL_MESSAGE, "Translation Error", 1.0,
-            [], True, None, lang_code, 0.0
+            [], None, True, None, lang_code, 0.0
         )
 
     # 2) Small talk
     small = check_small_talk(english)
     if small:
         translated = language_translator.from_english(small, lang_code)
-        return translated, "Small Talk", None, [], False, None, lang_code, 0.0
+        return (
+            translated, "Small Talk", None, [], None,
+            False, None, lang_code, 0.0
+        )
 
     # 3) Cache lookup (BUG FIXED)
     cached = get_cached_answer(english)
@@ -252,7 +256,7 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
         return (
             translated,
             f"Cache HIT ({matched[:20]}…)",
-            None, [], False, None, lang_code, 0.0
+            None, [], None, False, None, lang_code, 0.0
         )
 
     # 4) Clean
@@ -265,7 +269,10 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
     # 6) Unclear → fallback
     if distance > UNCLEAR_QUERY_THRESHOLD:
         fallback = language_translator.from_english(UNCLEAR_QUERY_RESPONSE, lang_code)
-        return fallback, "Unclear", distance, meta_list, True, None, lang_code, lead_score
+        return (
+            fallback, "Unclear", distance, meta_list, None,
+            True, None, lang_code, lead_score
+        )
 
     # 7) RAG answer
     answer, source = generate_rag_answer(context, cleaned)
@@ -280,9 +287,9 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
 
     top_meta = meta_list[0] if meta_list else {}
     related_page = {
-            "title": top_meta.get("title"),
-            "url": top_meta.get("canonical") or top_meta.get("url")
-        }
+        "title": top_meta.get("title"),
+        "url": top_meta.get("canonical") or top_meta.get("url")
+    } if top_meta else None
     
     return (
         translated, source, distance, meta_list, related_page,

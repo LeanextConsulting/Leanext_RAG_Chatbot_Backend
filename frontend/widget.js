@@ -3,7 +3,7 @@
 
 (function () {
   const DEFAULT_OPTIONS = {
-    backendUrl: null,               // e.g. "https://your-backend.onrender.com"
+    backendUrl: null,               // e.g. "https://your-backend.railway.app"
     apiKey: null,                   // optional, better to keep on server
     brandColor: "#0f6ad8",
     showOnLoad: false,
@@ -35,7 +35,7 @@
   async function postJSON(url, body, apiKey) {
     const headers = { "Content-Type": "application/json" };
     if (apiKey) {
-      headers["X-API-Key"] = apiKey; // if you ever decide to use it
+      headers["X-API-Key"] = apiKey;
     }
     const res = await fetch(url, {
       method: "POST",
@@ -148,7 +148,7 @@
     const textarea = document.createElement("textarea");
     textarea.rows = 1;
     textarea.placeholder =
-      "Ask about services or just say ‘hello’… (English, Hindi, Marathi, Kannada, Bengali)";
+      "Ask about services or just say 'hello'… (English, Hindi, Marathi, Kannada, Bengali)";
     textarea.autocomplete = "off";
 
     const sendBtn = document.createElement("button");
@@ -223,16 +223,8 @@
         <input type="text" data-lead-name />
       </div>
       <div class="leanext-lead-field">
-        <label>Contact Number (10 digits)</label>
-        <input type="tel" maxlength="10" data-lead-number />
-      </div>
-      <div class="leanext-lead-field">
-        <label>Email</label>
+        <label>Email * (Mandatory)</label>
         <input type="email" data-lead-email />
-      </div>
-      <div class="leanext-lead-field">
-        <label>Organization Name (Optional)</label>
-        <input type="text" data-lead-org />
       </div>
       <div class="leanext-lead-field">
         <label>Select Demo Type (Optional)</label>
@@ -299,35 +291,36 @@
     leadSubmitBtn.addEventListener("click", async () => {
       leadErrorEl.textContent = "";
       const name = leadModal.querySelector("[data-lead-name]").value.trim();
-      const number = leadModal
-        .querySelector("[data-lead-number]")
-        .value.trim();
       const email = leadModal.querySelector("[data-lead-email]").value.trim();
-      const org = leadModal.querySelector("[data-lead-org]").value.trim();
       const demoType = leadModal
         .querySelector("[data-lead-demo-type]")
         .value.trim();
 
-      const err = validateLead(name, number, email);
+      const err = validateLead(name, email);
       if (err) {
         leadErrorEl.textContent = err;
         return;
       }
 
       try {
-        await postJSON(options.backendUrl + "/lead", {
+        // Call /schedule-demo to save contact details
+        await postJSON(options.backendUrl + "/schedule-demo", {
           name,
-          number: number || null,
-          email: email || null,
-          demo_type: demoType,
-          org: org || null
+          email,
+          demo_type: demoType
         }, options.apiKey);
+
+        // Log lead event for analytics
+        await postJSON(options.backendUrl + "/lead", {
+          name
+        }, options.apiKey);
+
         state.leadLogged = true;
         leadOverlay.style.display = "none";
         showToast(toast, "✅ Lead captured! A consultant will contact you.");
       } catch (e) {
         console.error(e);
-        leadErrorEl.textContent = "Database Error: Could not save lead.";
+        leadErrorEl.textContent = "Error: Could not save lead. Please try again.";
       }
     });
 
@@ -347,7 +340,7 @@
       toast
     };
 
-    // Initial greeting like Streamlit
+    // Initial greeting
     appendAssistantMessage(
       state,
       messagesEl,
@@ -375,13 +368,10 @@
     }
   }
 
-  function validateLead(name, number, email) {
+  function validateLead(name, email) {
     if (!name) return "Name is mandatory.";
-    if (!number && !email)
-      return "Provide either a contact number or an email.";
-    if (number && !/^\d{10}$/.test(number))
-      return "Contact Number must be exactly 10 digits.";
-    if (email && !/[^@]+@[^@]+\.[^@]+/.test(email))
+    if (!email) return "Email is mandatory.";
+    if (!/[^@]+@[^@]+\.[^@]+/.test(email))
       return "Invalid email format (must contain @ and .).";
     return null;
   }
@@ -510,7 +500,7 @@
     try {
       await postJSON(state.options.backendUrl + "/feedback", {
         query: userMsg.text,
-        translated_query: userMsg.text, // backend is free to re-translate
+        translated_query: userMsg.text,
         answer: msg.text,
         source: msg.meta?.source || "Unknown",
         language: msg.meta?.language || "en",
@@ -539,8 +529,17 @@
         history
       }, apiKey);
 
-      const newText =
-  resp.response || "Sorry, I couldn't regenerate an answer.";
+      let newText = resp.response || "Sorry, I couldn't regenerate an answer.";
+      
+      // Append related page if available
+      if (resp.related_page && resp.related_page.title && resp.related_page.url) {
+        newText +=
+          `\n\n---\n\n🔗 <strong>Related Page:</strong> ` +
+          `<a href="${resp.related_page.url}" target="_blank" rel="noopener">${escapeHtml(
+            resp.related_page.title
+          )}</a>`;
+      }
+
       const meta = {
         source: resp.source || "Regenerate",
         distance: resp.distance ?? null,
@@ -611,13 +610,23 @@
       }, options.apiKey);
 
       let finalText = resp.response || "Sorry, I couldn't find an answer.";
+
+      // Append related page if available (BEFORE replacing message)
+      if (resp.related_page && resp.related_page.title && resp.related_page.url) {
+        finalText +=
+          `\n\n---\n\n🔗 <strong>Related Page:</strong> ` +
+          `<a href="${resp.related_page.url}" target="_blank" rel="noopener">${escapeHtml(
+            resp.related_page.title
+          )}</a>`;
+      }
+
       const meta = {
         source: resp.source || "Unknown",
         distance: resp.distance ?? null,
         language: resp.detected_lang || "en"
       };
 
-      // Replace thinking message
+      // Replace thinking message with final answer
       appendAssistantMessage(
         state,
         messagesEl,
@@ -625,21 +634,6 @@
         meta,
         assistantIndex
       );
-
-      if (resp.related_page && resp.related_page.title && resp.related_page.url) {
-        finalText +=
-          `\n\n---\n\n🔗 <strong>Related Page:</strong> ` +
-          `<a href="${resp.related_page.url}" target="_blank" rel="noopener">${escapeHtml(
-            resp.related_page.title
-          )}</a>`;
-        appendAssistantMessage(
-          state,
-          messagesEl,
-          finalText,
-          meta,
-          assistantIndex
-        );
-      }
 
       const leadRaw = resp.lead_score ?? 0;
       const leadScoreVal = parseFloat(leadRaw) || 0;

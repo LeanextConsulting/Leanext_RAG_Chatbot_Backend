@@ -11,10 +11,10 @@ import time
 import threading
 import os
 
-DEMO_DB_PATH = "/data/demo.db"
+from app.Day_19_A import DEMO_DB_PATH
 _lock = threading.Lock()
 
-os.makedirs("/data", exist_ok=True)
+os.makedirs(os.path.dirname(DEMO_DB_PATH), exist_ok=True)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 

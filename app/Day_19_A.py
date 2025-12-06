@@ -35,6 +35,7 @@ os.makedirs(CRAWLER_CACHE_DIR, exist_ok=True)
 CACHE_DB_PATH = str((BASE_DIR / "chat_cache.db").resolve())
 CACHE_MATCH_THRESHOLD = 0.85
 ANALYTICS_DB_PATH = str((BASE_DIR / "chatbot_logs.db").resolve())
+DEMO_DB_PATH = str((BASE_DIR / "demo.db").resolve())
 RELATED_QS_LIMIT = 5
 
 # RAG / embedding params (unchanged)

@@ -222,10 +222,10 @@ def build_main_kb():
         logging.error("❌ No chunks found. Aborting.")
         return
 
-    os.makedirs(f"app/{CHROMA_DB_PATH}", exist_ok=True)
+    os.makedirs(CHROMA_DB_PATH, exist_ok=True)
 
     logging.info("📦 Rebuilding MAIN Chroma collection...")
-    client = chromadb.PersistentClient(path=f"app/{CHROMA_DB_PATH}")
+    client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 
     try:
         client.delete_collection(COLLECTION_NAME)
@@ -262,13 +262,13 @@ def build_main_kb():
 def build_faq_collection():
     logging.info("📦 Rebuilding FAQ suggestion index...")
 
-    os.makedirs(f"app/{CHROMA_DB_PATH}", exist_ok=True)
-    client = chromadb.PersistentClient(path=f"app/{CHROMA_DB_PATH}")
+    os.makedirs(CHROMA_DB_PATH, exist_ok=True)
+    client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 
     try:
         client.delete_collection(FAQ_COLLECTION_NAME)
     except:
-        pass
+        passew
 
     embed_fn = SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL_NAME)
     col = client.get_or_create_collection(
