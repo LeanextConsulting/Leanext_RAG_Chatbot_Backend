@@ -15,6 +15,7 @@ Production-ready ChromaDB utilities.
 
 from __future__ import annotations
 import os
+import shutil
 import logging
 from typing import Any, Dict, List, Optional, Protocol
 
@@ -51,6 +52,17 @@ class Collection(Protocol):
 # Chroma DB Path (Unified)
 # -----------------------------
 CHROMA_PERSIST_DIRECTORY = CHROMA_DB_PATH
+# -----------------------------
+# FORCE WIPE OLD INCOMPATIBLE CHROMA DB (ONE-TIME SAFETY)
+# -----------------------------
+if os.path.exists(CHROMA_PERSIST_DIRECTORY):
+    try:
+        shutil.rmtree(CHROMA_PERSIST_DIRECTORY)
+        logger.warning("⚠️ Forced Chroma DB wipe due to schema mismatch")
+        os.makedirs(CHROMA_PERSIST_DIRECTORY, exist_ok=True)
+    except Exception as e:
+        logger.error(f"[Day_19_B] Failed to wipe old Chroma DB: {e}")
+
 
 # Ensure directory exists (Railway may mount /mnt/data empty)
 try:
