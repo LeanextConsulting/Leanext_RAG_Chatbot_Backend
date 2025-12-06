@@ -7,7 +7,7 @@ typing-extensions>=4.5.0
 numpy<2.0.0
 
 # Chroma stack
-chromadb==0.5.0
+chromadb==0.4.22
 sentence-transformers==2.2.2
 huggingface-hub==0.6.0
 
@@ -15,7 +15,7 @@ huggingface-hub==0.6.0
 google-auth==2.29.0
 google-auth-oauthlib==1.2.0
 google-api-python-client==2.128.0
-protobuf
+protobuf==3.20.3
 
 # Misc
 requests==2.31.0
