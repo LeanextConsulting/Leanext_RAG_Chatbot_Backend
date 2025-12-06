@@ -5,31 +5,35 @@ echo "Starting Leanext RAG Backend..."
 # --- 1. SET ENVIRONMENT VARS ---
 PORT=${PORT:-8080}
 
-# Define the source (read-only in the Docker image) and the expected persistent file location
-# The source is /app/app/ because the Dockerfile sets WORKDIR /app and the Python code is in /app/app
+# Define the expected path of the main Chroma database file in the persistent volume
 PERSISTENT_KB_FILE="/mnt/data/chroma_db_leanext/chroma.sqlite3"
+# Source path of the pre-built KB inside the Docker image layer
 SOURCE_KB_DIR="/app/app/chroma_db_leanext"
+PERSISTENT_KB_ROOT_DIR="/mnt/data/chroma_db_leanext"
 
-# --- 2. CHECK AND COPY PRE-BUILT KNOWLEDGE BASE (CRUCIAL FIX) ---
+# --- 2. CHECK AND COPY PRE-BUILT KNOWLEDGE BASE (CRITICAL FIX) ---
 # Check if the main KB file exists in the persistent storage.
-# This ensures the copy only runs once (on first startup or if the volume is wiped).
 if [ ! -f "$PERSISTENT_KB_FILE" ]; then
-    echo "📦 Persistent Chroma KB file not found. Starting initial copy..."
+    echo "📦 Persistent Chroma KB file not found. Starting clean copy..."
     
-    # 1. Create the base persistent mount point
+    # A. Ensure the base mount point exists
     mkdir -p /mnt/data
     
-    # 2. Copy the entire pre-built KB folder from the image layer to the persistent volume
-    # This copies everything inside the Chroma directory (including chroma.sqlite3)
-    cp -r "$SOURCE_KB_DIR" /mnt/data/
+    # B. DELETE any remnant directory from failed runs to ensure clean copy
+    if [ -d "$PERSISTENT_KB_ROOT_DIR" ]; then
+        echo "   Removing remnant KB directory..."
+        rm -rf "$PERSISTENT_KB_ROOT_DIR"
+    fi
     
-    # NOTE: The destination path automatically becomes /mnt/data/chroma_db_leanext/
+    # C. Copy the entire pre-built KB folder from the image layer to the persistent volume
+    # This copies the SOURCE_KB_DIR structure INTO the /mnt/data directory.
+    cp -r "$SOURCE_KB_DIR" /mnt/data/
 
-    echo "✅ KB copied to persistent volume. Service will now load collections."
+    echo "✅ KB copied to persistent volume: $PERSISTENT_KB_ROOT_DIR"
 fi
 
 # --- 3. SERVER START ---
-# This executes your application, which will now find the KB in /mnt/data/
+# This executes your application, which will now find the KB in the correct location: /mnt/data/chroma_db_leanext
 exec gunicorn app.main:app \
     --workers 1 \
     --worker-class uvicorn.workers.UvicornWorker \
