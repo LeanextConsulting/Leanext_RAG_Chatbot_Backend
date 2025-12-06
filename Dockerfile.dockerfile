@@ -27,8 +27,8 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
 
 # ✅ Install HuggingFace + RAG dependencies correctly
 RUN pip install --no-cache-dir \
-    huggingface-hub==0.20.3 \
-    -r requirements.txt -c constraints.txt
+    -r requirements.txt \
+    -c constraints.txt
 
 
 # 5. Pre-download Embedding Model (Proxy-safe, no subprocess, no shell escaping)
