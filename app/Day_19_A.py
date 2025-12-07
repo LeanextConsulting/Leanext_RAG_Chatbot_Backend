@@ -50,14 +50,17 @@ FAQ_COLLECTION_NAME = "leanext_faq_suggestions"
 
 # LLM config
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-MODEL_CLOUD = "gemini-2.5-flash"
-API_URL_TEMPLATE = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+MODEL_CLOUD = "gemini-1.5-flash"
 
-def get_gemini_api_url(model: str = MODEL_CLOUD, api_key: str = None) -> Optional[str]:
-    key = api_key or GEMINI_API_KEY
-    if not key:
-        return None
-    return API_URL_TEMPLATE.format(model=model, key=key)
+# --- Groq (Temporary Gemini Replacement) ---
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = "llama-3.1-8b-instant"  # You can change to llama3-8b-8192 if needed
+print("USING GROQ MODEL:", GROQ_MODEL)
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+
+def get_gemini_api_url(model: str = MODEL_CLOUD) -> str:
+    return f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 # Multilingual
 SUPPORTED_LANGUAGES = ["en", "hi", "mr", "kn", "bn", "gu"]

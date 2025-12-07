@@ -9,6 +9,6 @@ leads.db
 # Python env
 .venv/
 __pycache__/
-
+.env
 # Runtime files
 *.sqlite3

@@ -16,7 +16,7 @@ import logging
 import requests
 
 from app.Day_19_A import (
-    GEMINI_API_KEY, TOP_K_CHUNKS, AUTOCOMPLETE_K, QUERY_PREDICTION_THRESHOLD, get_gemini_api_url,
+    GEMINI_API_KEY, TOP_K_CHUNKS, AUTOCOMPLETE_K, QUERY_PREDICTION_THRESHOLD, get_gemini_api_url, GROQ_API_KEY, GROQ_API_URL, GROQ_MODEL,
     CLEANING_SYSTEM_PROMPT, FINAL_FALLBACK_MESSAGE, GEMINI_RAG_SYSTEM_PROMPT,
     SMALL_TALK_TRIGGERS, UNCLEAR_QUERY_THRESHOLD, RELATED_QS_LIMIT, BASE_URL,
     FAQ_COLLECTION_NAME, LANGUAGE_FAIL_MESSAGE, DEFAULT_LANGUAGE,
@@ -54,6 +54,55 @@ def check_small_talk(query: str):
 # Gemini Helpers (cleaning + RAG)
 # ---------------------------------------------------------
 API_URL = get_gemini_api_url()
+# ---------------------------------------------------------
+# Groq Helper (Temporary Gemini Replacement)
+# ---------------------------------------------------------
+print("GROQ CALLED")
+
+def _call_groq(system_prompt: str, text: str):
+    """
+    OpenAI-compatible Groq chat completion call (STRICT schema).
+    """
+    if not GROQ_API_KEY:
+        return None, "Groq API key missing"
+
+    payload = {
+        "model": GROQ_MODEL,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": text},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 512,
+    }
+
+    try:
+        resp = requests.post(
+            GROQ_API_URL,
+            headers={
+                "Authorization": f"Bearer {GROQ_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json=payload,   # ✅ IMPORTANT: use json= not data=
+            timeout=30,
+        )
+
+        resp.raise_for_status()
+        data = resp.json()
+
+        out = (
+            data["choices"][0]["message"]["content"]
+            .strip()
+        )
+
+        return out, None
+
+    except Exception as e:
+        logger.error(f"[Groq] Error: {e}")
+        return None, str(e)
+
+
+
 
 def _call_gemini(system_prompt: str, text: str):
     """
@@ -103,20 +152,34 @@ def _call_gemini(system_prompt: str, text: str):
         return None, str(e)
 
 
-def clean_query_with_gemini(raw_query: str):
-    cleaned, err = _call_gemini(CLEANING_SYSTEM_PROMPT, raw_query)
+# def clean_query_with_gemini(raw_query: str):
+#     cleaned, err = _call_gemini(CLEANING_SYSTEM_PROMPT, raw_query)
+#     return cleaned or raw_query, err
+
+def clean_query_with_groq(raw_query: str):
+    cleaned, err = _call_groq(CLEANING_SYSTEM_PROMPT, raw_query)
     return cleaned or raw_query, err
 
+
+# def generate_rag_answer(context: str, question: str):
+#     prompt = f"CONTEXT:\n---\n{context}\n---\n\nUSER QUESTION:\n{question}"
+
+#     answer, err = _call_gemini(GEMINI_RAG_SYSTEM_PROMPT, prompt)
+
+#     if err or not answer:
+#         return FINAL_FALLBACK_MESSAGE, "Gemini Error"
+
+#     return answer, "Gemini API"
 
 def generate_rag_answer(context: str, question: str):
     prompt = f"CONTEXT:\n---\n{context}\n---\n\nUSER QUESTION:\n{question}"
 
-    answer, err = _call_gemini(GEMINI_RAG_SYSTEM_PROMPT, prompt)
+    answer, err = _call_groq(GEMINI_RAG_SYSTEM_PROMPT, prompt)
 
     if err or not answer:
-        return FINAL_FALLBACK_MESSAGE, "Gemini Error"
+        return FINAL_FALLBACK_MESSAGE, "Groq Error"
 
-    return answer, "Gemini API"
+    return answer, "Groq API"
 
 
 # ---------------------------------------------------------
@@ -205,7 +268,9 @@ def regenerate_answer(raw_query: str, collection, history_queries=""):
             [], None, True, None, lang_code, 0.0
         )
 
-    cleaned, _ = clean_query_with_gemini(english)
+    # cleaned, _ = clean_query_with_gemini(english)
+    cleaned, _ = clean_query_with_groq(english)
+
 
     context, distance, meta_list = retrieve_context(cleaned, collection)
     lead_score = calculate_lead_score(cleaned, history_queries, distance)
@@ -269,7 +334,9 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
         )
 
     # 4) Clean
-    cleaned, _ = clean_query_with_gemini(english)
+    # cleaned, _ = clean_query_with_gemini(english)
+    cleaned, _ = clean_query_with_groq(english)
+
 
     # 5) Retrieve
     context, distance, meta_list = retrieve_context(cleaned, collection)
@@ -287,9 +354,10 @@ def answer_query_with_cache_first(raw_query: str, collection, history_queries=""
     answer, source = generate_rag_answer(context, cleaned)
 
     # Save cache
-    if source != "Gemini Error":
+    if source not in ("Gemini Error", "Groq Error"):
         tag = meta_list[0].get("canonical", "RAG") if meta_list else "RAG"
         save_answer_to_cache(cleaned, answer, tag)
+
 
     # Translate back
     translated = language_translator.from_english(answer, lang_code)

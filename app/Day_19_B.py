@@ -26,17 +26,6 @@ from chromadb import PersistentClient
 from app.Day_19_A import CHROMA_DB_PATH
 
 # -----------------------------
-# 🚨 EMERGENCY ONE-TIME CHROMA WIPE (RAILWAY ONLY)
-# -----------------------------
-import shutil
-import os
-
-if os.path.exists(CHROMA_DB_PATH):
-    shutil.rmtree(CHROMA_DB_PATH)
-    os.makedirs(CHROMA_DB_PATH, exist_ok=True)
-
-
-# -----------------------------
 # Logging
 # -----------------------------
 logger = logging.getLogger(__name__)
