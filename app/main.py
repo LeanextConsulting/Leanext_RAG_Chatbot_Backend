@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 import os
 from pathlib import Path
 
+import os
+
+print("🚨 RAILWAY GROQ KEY =", os.getenv("GROQ_API_KEY"))
+
 # --- TEMP: One-time Railway cache reset ---
 CACHE_DB_PATH = Path("/mnt/data/chat_cache.db")
 
