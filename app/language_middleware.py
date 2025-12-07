@@ -2,7 +2,7 @@
 
 import logging
 import time
-from googletrans import Translator
+# from googletrans import Translator
 from app.Day_19_A import (
     SUPPORTED_LANGUAGES,
     DEFAULT_LANGUAGE,
