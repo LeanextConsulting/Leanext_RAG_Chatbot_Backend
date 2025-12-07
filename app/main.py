@@ -166,14 +166,16 @@ async def chat(payload: dict = Body(...)):
         }
 
     except Exception as e:
-        logger.exception(f"/chat error: {e}")
+        import traceback
+        traceback.print_exc()
         return {
-            "response": "Sorry, something went wrong.",
+            "response": str(e),
             "source": "error",
             "distance": None,
             "lead_score": 0.0,
             "detected_lang": "en"
         }
+
 
 
 # Preflight OPTIONS route
