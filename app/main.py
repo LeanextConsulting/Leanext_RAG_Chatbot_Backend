@@ -29,6 +29,22 @@ from app.demo_scheduler import save_demo_submission
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+import os
+from pathlib import Path
+
+# --- TEMP: One-time Railway cache reset ---
+CACHE_DB_PATH = Path("/mnt/data/chat_cache.db")
+
+if CACHE_DB_PATH.exists():
+    try:
+        for suffix in ["", "-wal", "-shm"]:
+            p = Path(str(CACHE_DB_PATH) + suffix)
+            if p.exists():
+                p.unlink()
+        print("✅ Railway cache reset completed")
+    except Exception as e:
+        print("⚠️ Railway cache reset failed:", e)
+
 
 # ----------------------------------------------------------
 # FASTAPI + CORS
