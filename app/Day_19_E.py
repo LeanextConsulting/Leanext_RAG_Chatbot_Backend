@@ -167,8 +167,9 @@ def get_index_stats() -> Dict[str, Any]:
 
     return {"total_collections": len(collections), "collections": out}
 
+from typing import Optional
 
-def list_indexed_documents(collection_name: str | None = None, limit: int = 100):
+def list_indexed_documents(collection_name: Optional[str] = None, limit: int = 100):
     """
     Returns a trimmed list of indexed Chroma documents with metadata.
     """

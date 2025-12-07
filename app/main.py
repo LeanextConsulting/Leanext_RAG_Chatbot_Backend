@@ -268,6 +268,23 @@ async def debug_indexed():
 # ----------------------------------------------------------
 # /feedback — Widget Thumbs Up/Down
 # ----------------------------------------------------------
+from app.Day_19_E import save_answer_to_cache, update_cached_answer
+
 @app.post("/feedback")
-async def feedback(_: dict = Body(...)):
-    return {"status": "ok"}
+async def feedback(payload: dict = Body(...)):
+    query = payload.get("query")
+    answer = payload.get("answer")
+    tag = payload.get("tag", "feedback")
+    mode = payload.get("mode", "up")  # "up" or "down"
+
+    if not query or not answer:
+        return {"status": "error", "message": "Missing query or answer"}
+
+    if mode == "down":
+        # overwrite existing bad answer
+        ok = update_cached_answer(query, answer, tag)
+        return {"status": "updated" if ok else "failed"}
+
+    # default: thumbs up = save new knowledge
+    save_answer_to_cache(query, answer, tag)
+    return {"status": "saved"}

@@ -52,17 +52,6 @@ class Collection(Protocol):
 # Chroma DB Path (Unified)
 # -----------------------------
 CHROMA_PERSIST_DIRECTORY = CHROMA_DB_PATH
-# -----------------------------
-# FORCE WIPE OLD INCOMPATIBLE CHROMA DB (ONE-TIME SAFETY)
-# -----------------------------
-if os.path.exists(CHROMA_PERSIST_DIRECTORY):
-    try:
-        shutil.rmtree(CHROMA_PERSIST_DIRECTORY)
-        logger.warning("⚠️ Forced Chroma DB wipe due to schema mismatch")
-        os.makedirs(CHROMA_PERSIST_DIRECTORY, exist_ok=True)
-    except Exception as e:
-        logger.error(f"[Day_19_B] Failed to wipe old Chroma DB: {e}")
-
 
 # Ensure directory exists (Railway may mount /mnt/data empty)
 try:
@@ -90,12 +79,14 @@ _kb_collection: Optional[Collection] = None
 
 # Preferred naming for collections
 _PREFERRED_COLLECTION_NAMES = [
+    "leanext_website_data",  # ✅ YOUR REAL KB
     "leanext_kb",
     "leanext_main",
     "leanext_docs",
     "default_kb",
     "kb",
 ]
+
 
 
 # -------------------------------------------------

@@ -65,17 +65,26 @@ def _call_gemini(system_prompt: str, text: str):
         return None, "Gemini API key missing"
 
     payload = {
-        "contents": [{"role": "user", "parts": [{"text": text}]}],
-        "system_instruction": {"parts": [{"text": system_prompt}]}
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": system_prompt},
+                    {"text": text}
+                ]
+            }
+        ]
     }
+
 
     try:
         resp = requests.post(
-            f"{API_URL}?key={GEMINI_API_KEY}",
+            API_URL,   # ✅ DO NOT append ?key again
             headers={"Content-Type": "application/json"},
             data=json.dumps(payload),
             timeout=30,
         )
+
         resp.raise_for_status()
         data = resp.json()
 
