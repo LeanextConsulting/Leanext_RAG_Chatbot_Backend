@@ -12,30 +12,37 @@ from app.Day_19_A import (
 logging.basicConfig(level=logging.INFO)
 
 
+# class LanguageTranslator:
+#     """
+#     Translation middleware with reduced latency + graceful fallback.
+#     """
+
+#     def __init__(self):
+#         self.translator = Translator()
+#         self.supported = SUPPORTED_LANGUAGES
+#         self.default = DEFAULT_LANGUAGE
+
+#     # ---------------------------------------------------------
+#     def detect_language(self, text: str) -> str:
+#         try:
+#             cleaned = text.strip()
+#             if len(cleaned) < 3:
+#                 return self.default
+
+#             result = self.translator.detect(cleaned)
+#             code = (result.lang or "").lower()
+
+#             return code if code in self.supported else self.default
+
+#         except Exception:
+#             return self.default
+
 class LanguageTranslator:
-    """
-    Translation middleware with reduced latency + graceful fallback.
-    """
+    def to_english(self, text):
+        return text, "en"
 
-    def __init__(self):
-        self.translator = Translator()
-        self.supported = SUPPORTED_LANGUAGES
-        self.default = DEFAULT_LANGUAGE
-
-    # ---------------------------------------------------------
-    def detect_language(self, text: str) -> str:
-        try:
-            cleaned = text.strip()
-            if len(cleaned) < 3:
-                return self.default
-
-            result = self.translator.detect(cleaned)
-            code = (result.lang or "").lower()
-
-            return code if code in self.supported else self.default
-
-        except Exception:
-            return self.default
+    def from_english(self, text, lang):
+        return text
 
     # ---------------------------------------------------------
     # Translate → English

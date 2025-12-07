@@ -19,7 +19,7 @@ posthog==3.5.0
 analytics-python==1.4.post1
 
 # Language tools
-googletrans==4.0.0-rc1
+
 
 # HTML parsing
 beautifulsoup4==4.12.3
